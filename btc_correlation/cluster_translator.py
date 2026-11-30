@@ -41,6 +41,7 @@ class BTCClusterTranslator:
             "long_clusters": [],
             "short_clusters": [],
             "metadata": {
+                "schema_version": 2,
                 "translation_quality": 0,
                 "correlation_threshold_met": False,
                 "safeguards_applied": []
@@ -51,6 +52,10 @@ class BTCClusterTranslator:
         correlation = correlation_data.get("weighted_correlation", 0)
         beta = beta_data.get("current_beta", 1.0)
         
+        if beta_data.get("beta_available") is False or not all(math.isfinite(float(x)) for x in (correlation, beta, btc_current_price, altcoin_current_price)) or btc_current_price <= 0 or altcoin_current_price <= 0:
+            translated_results["metadata"]["safeguards_applied"].append("Unavailable or invalid beta/price input")
+            return translated_results
+
         # Apply correlation threshold filter (safeguard 1)
         # Only translate when correlation exceeds threshold
         correlation_threshold = 0.5  # Can be adjusted to 0.5-0.7 range
@@ -126,23 +131,26 @@ class BTCClusterTranslator:
             # Apply beta to get expected altcoin price
             expected_altcoin_price = altcoin_current_price * (1 + (pct_change_btc * beta))
             
+            if not math.isfinite(expected_altcoin_price) or expected_altcoin_price <= 0 or expected_altcoin_price == altcoin_current_price:
+                return
+            # A negative beta reverses the projected price direction.
+            direction = "long" if expected_altcoin_price < altcoin_current_price else "short"
+
             # Calculate absolute distance for distance decay
             distance_factor = abs(pct_change_btc)
             
             # Apply exponential decay for distant clusters (part of safeguard 2)
             distance_penalty = math.exp(-4 * distance_factor)
             
-            # Calculate confidence: correlation * cluster_size / distance
-            # Avoid division by zero
-            distance_divisor = max(0.01, distance_factor)
-            raw_confidence = abs(correlation) * cluster_size / distance_divisor
-            
-            # Apply cap: min(confidence, max_btc_weight * cluster_size) (safeguard 2)
-            capped_confidence = min(raw_confidence, max_btc_weight * cluster_size)
-            
-            # Apply correlation^2 for influence scaling (safeguard 4)
-            weighted_confidence = capped_confidence * (correlation ** 2)
-            
+            # Bounded influence heuristic, independent of BTC denomination.
+            notional = cluster.get("total_notional_usd", cluster_size * center_price)
+            if not math.isfinite(notional) or notional <= 0:
+                return
+            significance = min(1.0, math.log1p(notional / 10000) / 5)
+            raw_confidence = abs(correlation) * significance * distance_penalty
+            capped_confidence = min(raw_confidence, max_btc_weight)
+            weighted_confidence = capped_confidence * correlation ** 2
+
             # Skip if confidence is too low
             if weighted_confidence < 0.1:
                 if self.debug:
@@ -153,7 +161,9 @@ class BTCClusterTranslator:
             translated_cluster = {
                 "center_price": expected_altcoin_price,
                 "direction": direction,
-                "total_size": cluster_size * abs(correlation),  # Scale size by correlation
+                "btc_source_quantity": cluster_size,
+                "btc_source_notional_usd": notional,
+                "quantity_unit": "btc_source_only",
                 "confidence": weighted_confidence,
                 "distance_from_current": distance_factor,
                 "btc_source_price": center_price,
@@ -223,6 +233,8 @@ class BTCClusterTranslator:
                 
             with open(cache_file, 'r') as f:
                 translated_clusters = json.load(f)
+            if translated_clusters.get("metadata", {}).get("schema_version") != 2:
+                return None
                 
             if self.debug:
                 print(f"Loaded cached translated clusters for {altcoin_symbol}")

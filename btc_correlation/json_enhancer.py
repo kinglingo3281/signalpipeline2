@@ -164,7 +164,7 @@ class CorrelationJSONEnhancer:
                 btc_confidence = best_match.get("confidence", 0)
                 
                 # Higher confidence for alignment
-                combined_confidence = (native_confidence * 0.7) + (btc_confidence * 0.6)
+                combined_confidence = max(0.0, min(1.0, native_confidence)) * 0.7 + max(0.0, min(1.0, btc_confidence)) * 0.3
                 
                 aligned_clusters.append({
                     "direction": "long",
@@ -221,7 +221,7 @@ class CorrelationJSONEnhancer:
                 btc_confidence = best_match.get("confidence", 0)
                 
                 # Higher confidence for alignment
-                combined_confidence = (native_confidence * 0.7) + (btc_confidence * 0.6)
+                combined_confidence = max(0.0, min(1.0, native_confidence)) * 0.7 + max(0.0, min(1.0, btc_confidence)) * 0.3
                 
                 aligned_clusters.append({
                     "direction": "short",

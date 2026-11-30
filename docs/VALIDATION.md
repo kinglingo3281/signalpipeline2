@@ -28,3 +28,7 @@ The primary simulator now starts at the nearest eligible trigger conditional on 
 ## Quantity and depth audit
 
 Clusters retain `total_size` in base-asset units for depth comparisons and add `total_notional_usd` (sum of quantity × liquidation price) for USD thresholds and cross-asset significance. Explicit notional is preferred by cascade, targeting and market-context scoring; legacy records lacking it retain their previous size interpretation. The raw orderbook risk analysis now consumes bids for long liquidation pressure and asks for short liquidation pressure. Cluster inputs are not mutated; stale-side and invalid levels are rejected. Fixed-distance trigger scores decrease as the trigger moves away in either direction. Market-context scoring no longer adds arbitrary random jitter; existing scoring coefficients remain heuristic and uncalibrated.
+
+## Correlation safeguards
+
+Beta estimation now aligns sorted timestamps, excludes nonfinite/invalid price returns, distinguishes unavailable estimates from a genuine zero beta, and uses a pooled estimate when volatility-regime samples are insufficient. Cache schema versions prevent stale pre-fix estimates from being reused. BTC-derived clusters are explicitly synthetic price projections, not observed altcoin position quantities; negative beta reverses the projected direction. The cross-asset confidence blend is bounded and its weights sum to one. Confidence remains a heuristic influence score rather than an empirically calibrated probability.
