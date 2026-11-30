@@ -40,3 +40,7 @@ Run `python -m evaluation.replay evaluation/fixtures/synthetic_scenarios.json --
 ## Reversal evidence and entry semantics
 
 TA reversal candidates require passive entry geometry relative to the observed market. Continuation candidates retain the actual entry geometry, whether passive pullback or breakout candidate. The analytical ranking includes a separate reversal evidence score only when measured nearby opposite-side depth and observed technical levels are available. Synthetic support/resistance fallbacks do not count as measured evidence. Approaching trend is recorded separately; neither static depth nor technical proximity confirms a reversal. Trigger-score adjustments refer to the direction of travel toward the liquidation level rather than the eventual trade direction. The priority score uses a bounded risk/reward contribution. No new breakout order execution is enabled.
+
+## Additional consistency checks
+
+Risk-adjusted stops and reward/risk now propagate to the matching range representation without mutating the original input. Python 3.11 compile checks cover the analysis, data collection, correlation, trading and evaluation modules in CI, including the previously uncompiled live-data collector.

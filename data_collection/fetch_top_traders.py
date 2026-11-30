@@ -905,7 +905,7 @@ def get_order_book(asset, max_age_seconds=60):
     global orderbook_cache
     now = time.time()
     if asset in orderbook_cache and now - orderbook_cache[asset]["timestamp"] < max_age_seconds:
-        print(f"Using cached orderbook for {asset}, age: {now - orderbook_cache[asset]["timestamp"]:.1f}s")
+        print(f"Using cached orderbook for {asset}, age: {now - orderbook_cache[asset]['timestamp']:.1f}s")
         return orderbook_cache[asset]["data"]
     try:
         url = "https://api.hyperliquid.xyz/info"

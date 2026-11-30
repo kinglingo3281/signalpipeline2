@@ -11,6 +11,7 @@ import sys
 import math
 import numpy as np
 from datetime import datetime
+from copy import deepcopy
 
 # Add parent directory to path to allow imports from root after moving to analysis/
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -331,13 +332,15 @@ class RiskAnalyzer:
             return price_targets
             
         # Make a copy of the price targets to avoid modifying the original
-        enhanced_targets = dict(price_targets)
+        enhanced_targets = deepcopy(price_targets)
         
         # Enhance long targets
         long_targets = enhanced_targets.get("long_targets", [])
         for target in long_targets:
             # Find matching cluster if any
             target_price = target.get("target_price", 0)
+            if target_price <= 0:
+                continue
             
             matching_cluster = None
             for cluster in enhanced_clusters.get("short_clusters", []):
@@ -391,6 +394,8 @@ class RiskAnalyzer:
         for target in short_targets:
             # Find matching cluster if any
             target_price = target.get("target_price", 0)
+            if target_price <= 0:
+                continue
             
             matching_cluster = None
             for cluster in enhanced_clusters.get("long_clusters", []):
@@ -439,6 +444,18 @@ class RiskAnalyzer:
                             if risk > 0:  # Avoid division by zero
                                 target["risk_reward"] = reward / risk
         
+        # Keep range representations consistent with risk-adjusted targets.
+        for item in enhanced_targets.get("ranges", []):
+            direction = item.get("direction")
+            entry = item.get("entry_price", item.get("entry"))
+            candidates = long_targets if direction == "long" else short_targets if direction == "short" else []
+            for target in candidates:
+                if target.get("entry_price") == entry and target.get("take_profit") == item.get("take_profit"):
+                    for key in ("stop_loss", "risk_reward", "orderbook_risk", "liquidity_risk", "composite_risk", "stop_loss_explanation"):
+                        if key in target:
+                            item[key] = target[key]
+                    break
+
         # Add risk metadata
         if "summary" not in enhanced_targets:
             enhanced_targets["summary"] = {}

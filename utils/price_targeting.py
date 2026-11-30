@@ -9,12 +9,12 @@ Uses market context for dynamic probability and confidence scoring.
 import os
 import sys
 import math
-from analysis.reversal_evidence import assess_reversal, classify_entry
 from datetime import datetime
 from typing import List, Dict, Optional, Union, Tuple
 
 # Add parent directory to path to allow imports from root after moving to utils/
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from analysis.reversal_evidence import assess_reversal, classify_entry
 
 # Import market context module from same directory after move
 try:
