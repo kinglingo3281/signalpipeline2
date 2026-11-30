@@ -225,8 +225,8 @@ class EnhancedLiquidationAnalysis:
                 print("DEBUG: No short_liquidations found in liquidation_data")
         
         # Method 2: Extract from cascade_results structure (AAVE and other assets format)
-        if "cascade_results" in self.data:
-            print("DEBUG: Found cascade_results")
+        if "cascade_results" in self.data and not (positions["long"] or positions["short"]):
+            print("DEBUG: No observed positions; using legacy simulated-fill fallback")
             cascade_data = self.data["cascade_results"]
             print(f"DEBUG: Cascade data keys: {list(cascade_data.keys())}")
             

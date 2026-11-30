@@ -1546,293 +1546,42 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
     return results
 
 def simulate_liquidation_cascade(asset, liquidation_analysis, orderbook):
-    """
-    Simulate liquidation cascades based on orderbook depth and liquidation levels
-    using direct calculation from orderbook data.
-    
-    Args:
-        asset: Asset symbol
-        liquidation_analysis: Output from analyze_asset_liquidations
-        orderbook: Orderbook data with bids and asks
-        
-    Returns:
-        Dictionary with cascade analysis and results
-    """
-    # Get current price and liquidation data
+    """Model conditional cascades on static visible depth, separately by direction."""
+    from analysis.orderbook_scenarios import simulate_direction
+
     current_price = liquidation_analysis["current_price"]
-    price_bins = liquidation_analysis["price_bins"]
-    long_liquidations = liquidation_analysis["long_liquidations"]
-    short_liquidations = liquidation_analysis["short_liquidations"]
-    
-    # Debug prints
-    print(f"DEBUG: long_liquidations type: {type(long_liquidations)}")
-    print(f"DEBUG: short_liquidations type: {type(short_liquidations)}")
-    
-    # Create copies of the orderbook data that we can modify during simulation
-    sim_orderbook = {
-        "bids": [{"price": bid["price"], "size": bid["size"]} for bid in orderbook["bids"]],
-        "asks": [{"price": ask["price"], "size": ask["size"]} for ask in orderbook["asks"]],
-    }
-    
-    # Calculate total long and short liquidation values for market imbalance assessment
-    total_long_value = liquidation_analysis.get("total_long_value", 0)
-    total_short_value = liquidation_analysis.get("total_short_value", 0)
-    
-    # Calculate position imbalance ratio - higher means more longs than shorts
-    long_short_ratio = total_long_value / total_short_value if total_short_value > 0 else float('inf')
-    short_long_ratio = total_short_value / total_long_value if total_long_value > 0 else float('inf')
-    
-    # Function to simulate cascade in one direction
-    def simulate_cascade(direction):
-        # Determine which liquidations we're working with and sort price bins accordingly
-        if direction == "downward":
-            liquidations_by_price = long_liquidations
-            sorted_price_bins = sorted(price_bins)  # Ascending prices for downward cascade
-            trader_side = "sell"  # Long positions are sold when liquidated
-        else:  # upward
-            liquidations_by_price = short_liquidations
-            sorted_price_bins = sorted(price_bins, reverse=True)  # Descending prices for upward cascade
-            trader_side = "buy"  # Short positions are bought when liquidated
-        
-        # Starting point
-        simulation_price = current_price
-        processed_liquidations = set()
-        cascade_steps = []
-        total_value_liquidated = 0
-        cumulative_price_impact = 0
-        
-        # We'll make a fresh copy of the orderbook for this direction
-        sim_orderbook = {
-            "bids": [{"price": bid["price"], "size": bid["size"]} for bid in orderbook["bids"]],
-            "asks": [{"price": ask["price"], "size": ask["size"]} for ask in orderbook["asks"]],
-        }
-        
-        # Loop through price bins in the appropriate direction
-        for price_bin in sorted_price_bins:
-            # Skip if the price is in the wrong direction for this cascade
-            if direction == "downward" and price_bin > simulation_price:
-                continue
-            if direction == "upward" and price_bin < simulation_price:
-                continue
-                
-            # Get liquidations that would be triggered at this price
-            bin_liquidations = liquidations_by_price[price_bin]["value"]
-            positions_affected = liquidations_by_price[price_bin]["positions"]
-            
-            # Skip if no liquidations
-            if bin_liquidations == 0 or not positions_affected:
-                continue
-                
-            # Check if any of these positions haven't been processed yet
-            position_ids = [p.get("trader", "") + "_" + str(p.get("size", "")) for p in positions_affected]
-            new_liquidations = [pos_id for pos_id in position_ids if pos_id not in processed_liquidations]
-            
-            if not new_liquidations:
-                continue
-                
-            # Mark these liquidations as processed
-            processed_liquidations.update(new_liquidations)
-            
-            # Calculate effective liquidation value (adjusting for already processed positions)
-            effective_liquidation = bin_liquidations * (len(new_liquidations) / len(position_ids)) if position_ids else 0
-            
-            # Use our helper function to directly calculate price impact from orderbook
-            execution_price, price_impact_pct, filled_levels = calculate_price_impact(
-                effective_liquidation, 
-                trader_side,
-                simulation_price, 
-                sim_orderbook
-            )
-            
-            # Calculate absolute price impact
-            absolute_impact = abs(execution_price - simulation_price)
-            
-            # Update simulation price for next iteration
-            simulation_price = execution_price
-            
-            # Update cumulative impact
-            cumulative_price_impact += abs(price_impact_pct / 100)
-            
-            # Record this step in the cascade
-            cascade_steps.append({
-                "price_level": price_bin,
-                "liquidation_value": effective_liquidation,
-                "executed_value": effective_liquidation,  # We're assuming full execution with slippage
-                "unfilled_value": 0,  # Everything is filled with our model
-                "initial_price": price_bin,
-                "final_price": execution_price,
-                "price_impact_pct": price_impact_pct,
-                "positions_affected": len(new_liquidations),
-                "filled_levels": filled_levels
-            })
-            
-            total_value_liquidated += effective_liquidation
-            
-            # Update the orderbook for the next round of liquidations
-            # We've already consumed the liquidity from this round
-            if trader_side == "buy":
-                # For buying, we've used up ask liquidity
-                # Extract the prices and sizes from filled_levels
-                for filled_level in filled_levels:
-                    # Find and update this level in the orderbook
-                    for i, ask in enumerate(sim_orderbook["asks"]):
-                        if float(ask["price"]) == filled_level["price"]:
-                            # Reduce the available size by what we filled
-                            new_size = max(0, float(ask["size"]) - filled_level["size"])
-                            sim_orderbook["asks"][i] = {"price": ask["price"], "size": new_size}
-                            break
-            else:  # sell
-                # For selling, we've used up bid liquidity
-                for filled_level in filled_levels:
-                    for i, bid in enumerate(sim_orderbook["bids"]):
-                        if float(bid["price"]) == filled_level["price"]:
-                            new_size = max(0, float(bid["size"]) - filled_level["size"])
-                            sim_orderbook["bids"][i] = {"price": bid["price"], "size": new_size}
-                            break
-        
-        # Skip if no cascade was triggered
-        if not cascade_steps:
-            return None
-            
-        # Calculate total price impact
-        starting_price = current_price
-        ending_price = simulation_price
-        total_price_impact_pct = abs((ending_price - starting_price) / starting_price * 100)
-        
-        # Calculate risk level considering position imbalance
-        risk_level = calculate_cascade_risk_level(
-            starting_price, 
-            ending_price, 
-            cumulative_price_impact,
-            # Pass imbalance ratio - higher values indicate higher risk
-            long_short_ratio if direction == "downward" else short_long_ratio
-        )
-        
-        return {
-            "direction": direction,
-            "starting_price": starting_price,
-            "ending_price": ending_price,
-            "total_price_impact_pct": total_price_impact_pct,
-            "total_liquidation_value": total_value_liquidated,
-            "cascade_steps": cascade_steps,
-            "risk_level": risk_level,
-            "cumulative_impact": cumulative_price_impact
-        }
-    
-    # Simulate cascades in both directions
-    downward_cascade = simulate_cascade("downward")
-    upward_cascade = simulate_cascade("upward")
-    
+    long_size = liquidation_analysis.get("total_long_value", 0)
+    short_size = liquidation_analysis.get("total_short_value", 0)
+    long_ratio = long_size / short_size if short_size > 0 else float("inf")
+    short_ratio = short_size / long_size if long_size > 0 else float("inf")
     result = {
-        "asset": asset,
-        "current_price": current_price,
-        "downward_cascade": downward_cascade,
-        "upward_cascade": upward_cascade,
-        "position_imbalance": {
-            "total_long_value": total_long_value,
-            "total_short_value": total_short_value,
-            "long_short_ratio": long_short_ratio
-        }
+        "asset": asset, "current_price": current_price,
+        "downward_cascade": None, "upward_cascade": None,
+        "position_imbalance": {"total_long_value": long_size,
+                               "total_short_value": short_size,
+                               "long_short_ratio": long_ratio},
     }
-    
+    for direction, key, ratio in (
+        ("downward", "long_liquidations", long_ratio),
+        ("upward", "short_liquidations", short_ratio),
+    ):
+        scenario = simulate_direction(current_price, liquidation_analysis[key], orderbook, direction)
+        if scenario is not None:
+            scenario["risk_level"] = calculate_cascade_risk_level(
+                scenario["trigger_price"], scenario["ending_price"],
+                scenario["cumulative_impact"], ratio)
+        result[f"{direction}_cascade"] = scenario
     return result
 
+
 def calculate_price_impact(size, direction, current_price, orderbook):
-    """
-    Calculate the price impact of executing a market order of a given size
-    by walking through the actual orderbook liquidity
-    
-    Args:
-        size: Size of the liquidation to execute
-        direction: "buy" or "sell" (for short or long liquidations respectively)
-        current_price: Current market price
-        orderbook: The orderbook data with bids and asks
-        
-    Returns:
-        Tuple of (execution_price, price_impact_percentage, filled_levels)
-    """
-    if size <= 0:
-        return current_price, 0, []
-    
-    # Use the correct side of the orderbook based on direction
-    if direction == "buy":
-        # For buying (short liquidations), we walk up the asks
-        book_side = sorted(orderbook["asks"], key=lambda x: x["price"])
-    else:  # "sell"
-        # For selling (long liquidations), we walk down the bids
-        book_side = sorted(orderbook["bids"], key=lambda x: x["price"], reverse=True)
-    
-    remaining_size = size
-    executed_size = 0
-    filled_levels = []
-    avg_price = 0
-    weighted_sum = 0
-    
-    # Walk through the orderbook
-    for level in book_side:
-        price = float(level["price"])
-        available_size = float(level["size"])
-        
-        if remaining_size <= available_size:
-            # We can fully execute at this level
-            filled_levels.append({"price": price, "size": remaining_size})
-            weighted_sum += price * remaining_size
-            executed_size += remaining_size
-            remaining_size = 0
-            break
-        else:
-            # Consume this level completely and continue
-            filled_levels.append({"price": price, "size": available_size})
-            weighted_sum += price * available_size
-            executed_size += available_size
-            remaining_size -= available_size
-    
-    # If we couldn't execute everything, apply a slippage model 
-    # that increases exponentially with size
-    if remaining_size > 0:
-        # Base slippage starts at 5% for each unit of remaining size
-        base_slippage = 0.05
-        
-        # Slippage increases with the percentage of liquidity consumed
-        liquidity_consumed_pct = executed_size / (executed_size + remaining_size)
-        
-        # Increase slippage faster as we consume more liquidity
-        # This creates an exponential curve - small orders have small slippage,
-        # but large orders relative to available liquidity have much higher slippage
-        slippage_factor = base_slippage * (1 + (liquidity_consumed_pct * 5))
-        
-        # Cap total slippage at 50% to avoid unrealistic prices
-        additional_slippage = min(remaining_size * slippage_factor, 0.5)
-        
-        # Last price from orderbook, or current price if orderbook was empty
-        last_price = filled_levels[-1]["price"] if filled_levels else current_price
-        
-        # Apply the slippage in the correct direction
-        if direction == "buy":
-            # Price goes up for buys
-            impact_price = last_price * (1 + additional_slippage)
-        else:
-            # Price goes down for sells
-            impact_price = last_price * (1 - additional_slippage)
-            
-        # Add this as a filled level for reporting purposes
-        filled_levels.append({"price": impact_price, "size": remaining_size})
-        weighted_sum += impact_price * remaining_size
-        executed_size += remaining_size
-    
-    # Calculate weighted average price
-    if executed_size > 0:
-        avg_price = weighted_sum / executed_size
-    else:
-        avg_price = current_price
-    
-    # Calculate price impact as a percentage
-    price_impact_pct = ((avg_price - current_price) / current_price) * 100
-    # For sells (long liquidations), impact is negative
-    if direction == "sell":
-        price_impact_pct = -price_impact_pct
-        
-    return avg_price, price_impact_pct, filled_levels
+    """Compatibility wrapper returning average fill price, impact and visible fills."""
+    from analysis.orderbook_scenarios import walk_book
+    result = walk_book(size, direction, current_price, orderbook)
+    average = result["average_execution_price"] or current_price
+    impact = abs(average / current_price - 1) * 100 if current_price > 0 else 0
+    return average, impact, result["filled_levels"]
+
 
 def calculate_cascade_risk_level(starting_price, ending_price, cumulative_impact, imbalance_ratio):
     """
