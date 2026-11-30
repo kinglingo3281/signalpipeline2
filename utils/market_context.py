@@ -790,6 +790,8 @@ class MarketContext:
             round(self.current_price * 1.15, 2)
         ]
         
+        fallback_support = set(support_levels)
+        fallback_resistance = set(resistance_levels)
         if use_external and self.ta_data:
             try:
                 # Use Bollinger Bands for support/resistance
@@ -842,6 +844,8 @@ class MarketContext:
         closest_resistance = min([r for r in resistance_levels if r > self.current_price], default=resistance_levels[0])
         
         # Update support/resistance data
+        sr_data["observed_support_levels"] = [p for p in support_levels if p > 0 and p not in fallback_support]
+        sr_data["observed_resistance_levels"] = [p for p in resistance_levels if p > 0 and p not in fallback_resistance]
         sr_data["support_levels"] = support_levels
         sr_data["resistance_levels"] = resistance_levels
         sr_data["closest_support"] = closest_support
@@ -1100,9 +1104,9 @@ class MarketContext:
         ema_alignment = self.context_data["trend"].get("ema_alignment", "NEUTRAL")
         
         # Higher persistence when EMAs are properly aligned (stronger trends)
-        if ema_alignment == "BULLISH" and trend_direction == "UP":
+        if ema_alignment == "BULLISH" and trend_direction == "BULLISH":
             trend_persistence = trend_strength * 0.8
-        elif ema_alignment == "BEARISH" and trend_direction == "DOWN":
+        elif ema_alignment == "BEARISH" and trend_direction == "BEARISH":
             trend_persistence = trend_strength * 0.8
         else:
             # Weaker persistence for non-aligned or mixed signals
@@ -1110,8 +1114,8 @@ class MarketContext:
             
         # Adjust probability based on alignment with persistent trend
         persistence_factor = 0
-        if (direction == "long" and trend_direction == "UP") or \
-           (direction == "short" and trend_direction == "DOWN"):
+        if (direction == "long" and trend_direction == "BEARISH") or \
+           (direction == "short" and trend_direction == "BULLISH"):
             # Bonus for alignment with established trend
             persistence_factor = trend_persistence * 0.15  # Up to 15% bonus
         elif trend_persistence > 0.5:  # Only penalize counter-trend if trend is strong

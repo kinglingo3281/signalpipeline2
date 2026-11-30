@@ -24,3 +24,6 @@ jobs:
 
       - name: Offline evaluation example
         run: python -m evaluation.replay evaluation/fixtures/synthetic_scenarios.json --horizon-hours 3 --fee-bps 10
+
+      - name: Compile analytical modules
+        run: python -m compileall -q analysis btc_correlation data_collection utils trading evaluation

@@ -101,6 +101,7 @@ class RiskAnalyzer:
             # Add risk metrics to enhanced cluster
             enhanced_cluster["orderbook_risk"] = orderbook_risk
             enhanced_cluster["liquidity_risk"] = liquidity_risk
+            enhanced_cluster["nearby_depth_ratio"] = self._nearby_depth_ratio(price_level, cluster.get("total_size", 0), bid_liquidity)
             enhanced_cluster["composite_risk"] = composite_risk
             
             # Add dynamic stop loss recommendation
@@ -156,6 +157,7 @@ class RiskAnalyzer:
             # Add risk metrics to enhanced cluster
             enhanced_cluster["orderbook_risk"] = orderbook_risk
             enhanced_cluster["liquidity_risk"] = liquidity_risk
+            enhanced_cluster["nearby_depth_ratio"] = self._nearby_depth_ratio(price_level, cluster.get("total_size", 0), ask_liquidity)
             enhanced_cluster["composite_risk"] = composite_risk
             
             # Add dynamic stop loss recommendation
@@ -195,6 +197,18 @@ class RiskAnalyzer:
         # Normalize to 0-1 range
         return min(max(risk_score, 0), 1)
     
+    @staticmethod
+    def _nearby_depth_ratio(price_level, quantity, liquidity_data):
+        """Observed nearby depth / liquidation quantity; None when unavailable."""
+        if price_level <= 0 or quantity <= 0 or not liquidity_data:
+            return None
+        from analysis.orderbook_scenarios import positive_number
+        nearby = [q for p, v in liquidity_data.items()
+                  if (level := positive_number(p)) is not None
+                  and (q := positive_number(v)) is not None
+                  and abs(level - price_level) / price_level <= .01]
+        return sum(nearby) / quantity if nearby else None
+
     def _calculate_liquidity_absorption_risk(self, price_level, cluster_size, liquidity_data, direction):
         """Calculate risk based on how much liquidity is available to absorb this cluster"""
         if cluster_size <= 0:

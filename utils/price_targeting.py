@@ -9,6 +9,7 @@ Uses market context for dynamic probability and confidence scoring.
 import os
 import sys
 import math
+from analysis.reversal_evidence import assess_reversal, classify_entry
 from datetime import datetime
 from typing import List, Dict, Optional, Union, Tuple
 
@@ -484,7 +485,7 @@ def create_range_from_target(target, direction, current_price, asset, market_con
         range_item["duration_confidence"] = duration_estimates.get("confidence", 0.5)
     
     # Add additional properties if they exist
-    for key in ["cascade_probability", "price_change", "priority_factors"]:
+    for key in ["cascade_probability", "price_change", "priority_factors", "reversal_evidence", "entry_mode", "strategy", "liquidation_side"]:
         if key in target:
             range_item[key] = target[key]
     
@@ -580,9 +581,10 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         # Add explanation about TA level
         target["rationale"] += " [Using TA-based take-profit]"
     
-    long_targets = [target for target in long_targets if valid_trade_geometry(target, "long")]
+    long_targets = [target for target in long_targets if valid_trade_geometry(target, "long") and classify_entry("long", target["entry_price"], current_price) == "passive_limit"]
     for target in long_targets:
         target.update(strategy="liquidation_reversal", liquidation_side="long", entry_mode="passive_limit")
+        target["reversal_evidence"] = assess_reversal("long", target["entry_price"], target.get("source_cluster", {}), getattr(market_context, "context_data", {}))
     price_targets["long_targets"] = long_targets
     
     # TA reversal candidate: a short after upside short-liquidation pressure.
@@ -624,9 +626,10 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         # Add explanation about TA level
         target["rationale"] += " [Using TA-based take-profit]"
     
-    short_targets = [target for target in short_targets if valid_trade_geometry(target, "short")]
+    short_targets = [target for target in short_targets if valid_trade_geometry(target, "short") and classify_entry("short", target["entry_price"], current_price) == "passive_limit"]
     for target in short_targets:
         target.update(strategy="liquidation_reversal", liquidation_side="short", entry_mode="passive_limit")
+        target["reversal_evidence"] = assess_reversal("short", target["entry_price"], target.get("source_cluster", {}), getattr(market_context, "context_data", {}))
     price_targets["short_targets"] = short_targets
     
     # Generate combined trading ranges with both types of targets
@@ -729,8 +732,8 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         
         range_item["priority_score"] = calculate_trade_priority(range_item, ctx)
     
-    # Sort ranges by priority score
-    ranges.sort(key=lambda x: x.get("priority_score", 0), reverse=True)
+    # Preserve the trigger score; prioritize measured reversal evidence separately.
+    ranges.sort(key=lambda x: (x.get("reversal_evidence", {}).get("score") is not None, x.get("reversal_evidence", {}).get("score") or 0, x.get("priority_score", 0)), reverse=True)
     
     # Make sure we always have at least one range in each direction
     has_long = any(r.get('direction') == 'long' for r in ranges)
@@ -864,10 +867,12 @@ def generate_price_targets(clusters, cascade_data, current_price, asset="UNKNOWN
     )
     
     for target in long_targets:
-        target.update(strategy="liquidation_continuation", liquidation_side="short", entry_mode="breakout_candidate")
+        target.update(strategy="liquidation_continuation", liquidation_side="short", entry_mode=classify_entry("long", target["entry_price"], current_price))
     for target in short_targets:
-        target.update(strategy="liquidation_continuation", liquidation_side="long", entry_mode="breakout_candidate")
+        target.update(strategy="liquidation_continuation", liquidation_side="long", entry_mode=classify_entry("short", target["entry_price"], current_price))
 
+    long_targets = [target for target in long_targets if target["entry_mode"] is not None]
+    short_targets = [target for target in short_targets if target["entry_mode"] is not None]
     # Add targets to price targets
     price_targets["long_targets"] = long_targets
     price_targets["short_targets"] = short_targets
@@ -1091,7 +1096,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                 
                 # Get the dynamically calculated probability and confidence
                 prob_data = market_context.calculate_dynamic_probability(
-                    cluster, current_price, target_direction)
+                    cluster, current_price, cluster.get("direction", "long" if price_level < current_price else "short"))
                 
                 # Get the dynamically calculated probability and confidence
                 trigger_probability = prob_data["adjusted_probability"]
@@ -1142,7 +1147,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                         # Apply momentum adjustment
                         if price_1h_ago:
                             trigger_probability = adjust_probability_for_momentum(
-                                trigger_probability, target_direction, current_price, price_1h_ago)
+                                trigger_probability, "long" if price_level > current_price else "short", current_price, price_1h_ago)
                     except Exception as e:
                         if debug:
                             print(f"Error getting historical price: {e}")
@@ -1531,7 +1536,9 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             continue
         risk_reward = abs(take_profit - entry_price) / abs(entry_price - stop_loss)
         targets.append({
-            "source_cluster": {"center_price": price_level, "price_range": cluster_price_range},
+            "source_cluster": {"center_price": price_level, "price_range": cluster_price_range,
+                               "nearby_depth_ratio": cluster.get("nearby_depth_ratio"),
+                               "total_notional_usd": cluster.get("total_notional_usd")},
             "entry_price": entry_price,
             "target_price": price_level,
             "take_profit": take_profit,
@@ -1743,7 +1750,7 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
             ranges.append(range_item)
     
     for range_item in ranges:
-        range_item.update(strategy="liquidation_continuation", liquidation_side=opposite_side(range_item["direction"]), entry_mode="breakout_candidate")
+        range_item.update(strategy="liquidation_continuation", liquidation_side=opposite_side(range_item["direction"]), entry_mode=classify_entry(range_item["direction"], range_item["entry_price"], current_price))
     return ranges
 
 def generate_recommendation_summary(direction, probability, risk_level, current_price, ranges):
@@ -2242,7 +2249,7 @@ def calculate_trade_priority(range_data, market_context=None):
     # Calculate dynamic priority score (0-100 scale)
     priority = (
         trigger_prob * (trigger_weight/100) +
-        risk_reward * (risk_reward_weight/100) +
+        (max(0.0, risk_reward) / (1 + max(0.0, risk_reward))) * (risk_reward_weight/100) +
         confidence * (confidence_weight/100) +
         liquidity_confidence * (liquidity_weight/100)
     ) * 100 + bonus
