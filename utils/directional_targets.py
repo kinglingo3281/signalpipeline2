@@ -448,85 +448,90 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             confidence *= math.exp(-i * 0.4) * 0.25 + 0.75  # Less severe decay for confidence
             confidence = max(0.1, min(0.97, confidence))
         
-        # Calculate entry and target prices with dynamic factors
-        if target_direction == "long":
-            # For long positions, we need to determine appropriate entry below current price
-            volatility_factor = 0.01  # Default 1% buffer
-            if market_context and hasattr(market_context, 'context_data'):
-                volatility_factor = market_context.context_data["volatility"]["atr_percent"] / 2
-                # Ensure reasonable range
-                volatility_factor = max(0.002, min(0.03, volatility_factor))
-            
-            # Try to use cluster edge if available, otherwise use current price
-            if len(cluster_price_range) >= 2:
-                # For long positions: use cluster start as base price
-                cluster_start = min(cluster_price_range)  # Lower price boundary
-                base_price = cluster_start
-            else:
-                # Fallback to current price with buffer
-                entry_buffer = min(0.5, max(0.2, volatility_factor * 50))
-                base_price = current_price * (1 - entry_buffer / 100)
-            
-            # Find nearest technical level near the base price
-            entry_price, level_source = find_nearest_technical_level(base_price, "long", market_context, 0.2)
-            
-            # Calculate target based on liquidation level and expected impact
-            price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
-            price_impact = max(0.0, price_impact)
+        # Continuation retains its cluster-boundary entry and exit calculated above.
+        # A same-side liquidation candidate instead anticipates a rebound toward market.
+        is_reversal = (target_direction == "long" and price_level < current_price) or (
+            target_direction == "short" and price_level > current_price)
+        if is_reversal:
+            # Calculate entry and target prices with dynamic factors
+            if target_direction == "long":
+                # For long positions, we need to determine appropriate entry below current price
+                volatility_factor = 0.01  # Default 1% buffer
+                if market_context and hasattr(market_context, 'context_data'):
+                    volatility_factor = market_context.context_data["volatility"]["atr_percent"] / 2
+                    # Ensure reasonable range
+                    volatility_factor = max(0.002, min(0.03, volatility_factor))
                 
-            # Calculate take-profit with dynamic impact factor
-            take_profit = current_price * (1 + price_impact / 100)
-            
-            # First try to find technical level for stop-loss
-            tech_stop, level_source = find_technical_stop_loss(entry_price, "long", market_context)
-            
-            if tech_stop is not None:
-                # Use technical level with small safety buffer
-                stop_loss = tech_stop
-            else:
-                # Fallback to volatility-based stop-loss
-                stop_buffer = max(0.5, min(2.0, volatility_factor * 150))  # 1.5x volatility factor
-                stop_loss = entry_price * (1 - stop_buffer / 100)
-            
-        else:  # Short target
-            # For short positions, determine appropriate entry above current price
-            volatility_factor = 0.01  # Default 1% buffer
-            if market_context and hasattr(market_context, 'context_data'):
-                volatility_factor = market_context.context_data["volatility"]["atr_percent"] / 2
-                # Ensure reasonable range
-                volatility_factor = max(0.002, min(0.03, volatility_factor))
-            
-            # Try to use cluster edge if available, otherwise use current price
-            if len(cluster_price_range) >= 2:
-                # For short positions: use cluster start as base price
-                cluster_start = max(cluster_price_range)  # Upper price boundary
-                base_price = cluster_start
-            else:
-                # Fallback to current price with buffer
-                entry_buffer = min(0.5, max(0.2, volatility_factor * 50))
-                base_price = current_price * (1 + entry_buffer / 100)
-            
-            # Find nearest technical level near the base price
-            entry_price, level_source = find_nearest_technical_level(base_price, "short", market_context, 0.2)
-            
-            # Calculate target based on liquidation level and expected impact
-            price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
-            price_impact = max(0.0, price_impact)
+                # Try to use cluster edge if available, otherwise use current price
+                if len(cluster_price_range) >= 2:
+                    # For long positions: use cluster start as base price
+                    cluster_start = min(cluster_price_range)  # Lower price boundary
+                    base_price = cluster_start
+                else:
+                    # Fallback to current price with buffer
+                    entry_buffer = min(0.5, max(0.2, volatility_factor * 50))
+                    base_price = current_price * (1 - entry_buffer / 100)
                 
-            # Calculate take-profit with dynamic impact factor
-            take_profit = current_price * (1 - price_impact / 100)
+                # Find nearest technical level near the base price
+                entry_price, level_source = find_nearest_technical_level(base_price, "long", market_context, 0.2)
+                
+                # Calculate target based on liquidation level and expected impact
+                price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
+                price_impact = max(0.0, price_impact)
+                    
+                # Calculate take-profit with dynamic impact factor
+                take_profit = current_price * (1 + price_impact / 100)
+                
+                # First try to find technical level for stop-loss
+                tech_stop, level_source = find_technical_stop_loss(entry_price, "long", market_context)
+                
+                if tech_stop is not None:
+                    # Use technical level with small safety buffer
+                    stop_loss = tech_stop
+                else:
+                    # Fallback to volatility-based stop-loss
+                    stop_buffer = max(0.5, min(2.0, volatility_factor * 150))  # 1.5x volatility factor
+                    stop_loss = entry_price * (1 - stop_buffer / 100)
+                
+            else:  # Short target
+                # For short positions, determine appropriate entry above current price
+                volatility_factor = 0.01  # Default 1% buffer
+                if market_context and hasattr(market_context, 'context_data'):
+                    volatility_factor = market_context.context_data["volatility"]["atr_percent"] / 2
+                    # Ensure reasonable range
+                    volatility_factor = max(0.002, min(0.03, volatility_factor))
+                
+                # Try to use cluster edge if available, otherwise use current price
+                if len(cluster_price_range) >= 2:
+                    # For short positions: use cluster start as base price
+                    cluster_start = max(cluster_price_range)  # Upper price boundary
+                    base_price = cluster_start
+                else:
+                    # Fallback to current price with buffer
+                    entry_buffer = min(0.5, max(0.2, volatility_factor * 50))
+                    base_price = current_price * (1 + entry_buffer / 100)
+                
+                # Find nearest technical level near the base price
+                entry_price, level_source = find_nearest_technical_level(base_price, "short", market_context, 0.2)
+                
+                # Calculate target based on liquidation level and expected impact
+                price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
+                price_impact = max(0.0, price_impact)
+                    
+                # Calculate take-profit with dynamic impact factor
+                take_profit = current_price * (1 - price_impact / 100)
+                
+                # First try to find technical level for stop-loss
+                tech_stop, level_source = find_technical_stop_loss(entry_price, "short", market_context)
+                
+                if tech_stop is not None:
+                    # Use technical level with small safety buffer
+                    stop_loss = tech_stop
+                else:
+                    # Fallback to volatility-based stop-loss
+                    stop_buffer = max(0.5, min(2.0, volatility_factor * 150))  # 1.5x volatility factor
+                    stop_loss = entry_price * (1 + stop_buffer / 100)
             
-            # First try to find technical level for stop-loss
-            tech_stop, level_source = find_technical_stop_loss(entry_price, "short", market_context)
-            
-            if tech_stop is not None:
-                # Use technical level with small safety buffer
-                stop_loss = tech_stop
-            else:
-                # Fallback to volatility-based stop-loss
-                stop_buffer = max(0.5, min(2.0, volatility_factor * 150))  # 1.5x volatility factor
-                stop_loss = entry_price * (1 + stop_buffer / 100)
-        
         # Calculate risk-reward ratio
         if entry_price != stop_loss:
             if target_direction == "long":
