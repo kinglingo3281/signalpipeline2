@@ -73,7 +73,7 @@ class CryptoBetaCalculator:
                 # Calculate basic beta if we have at least 5 data points
                 if len(combined) >= 5:
                     cov = np.cov(combined['alt_return'], combined['btc_return'])[0, 1]
-                    var = np.var(combined['btc_return'])
+                    var = np.var(combined['btc_return'], ddof=1)
                     beta = cov / var if var != 0 else 1.0
                     
                     # Use this as the default for all regimes
@@ -102,12 +102,13 @@ class CryptoBetaCalculator:
             
             # Calculate beta for each regime
             # β = Cov(altcoin_returns, btc_returns) / Var(btc_returns)
+            # Match np.cov's sample normalization (ddof=1) in all regimes.
             
             # High volatility regime
             if len(high_vol_data) >= 5:  # Ensure sufficient data
                 try:
                     cov_high = np.cov(high_vol_data['alt_return'], high_vol_data['btc_return'])[0, 1]
-                    var_high = np.var(high_vol_data['btc_return'])
+                    var_high = np.var(high_vol_data['btc_return'], ddof=1)
                     beta_high = cov_high / var_high if var_high != 0 else 1.0
                     beta_results["regimes"]["HIGH"] = beta_high
                 except Exception as e:
@@ -118,7 +119,7 @@ class CryptoBetaCalculator:
             if len(med_vol_data) >= 5:
                 try:
                     cov_med = np.cov(med_vol_data['alt_return'], med_vol_data['btc_return'])[0, 1]
-                    var_med = np.var(med_vol_data['btc_return'])
+                    var_med = np.var(med_vol_data['btc_return'], ddof=1)
                     beta_med = cov_med / var_med if var_med != 0 else 1.0
                     beta_results["regimes"]["MEDIUM"] = beta_med
                 except Exception as e:
@@ -129,7 +130,7 @@ class CryptoBetaCalculator:
             if len(low_vol_data) >= 5:
                 try:
                     cov_low = np.cov(low_vol_data['alt_return'], low_vol_data['btc_return'])[0, 1]
-                    var_low = np.var(low_vol_data['btc_return'])
+                    var_low = np.var(low_vol_data['btc_return'], ddof=1)
                     beta_low = cov_low / var_low if var_low != 0 else 1.0
                     beta_results["regimes"]["LOW"] = beta_low
                 except Exception as e:

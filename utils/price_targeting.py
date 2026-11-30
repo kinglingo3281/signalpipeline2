@@ -9,7 +9,6 @@ Uses market context for dynamic probability and confidence scoring.
 import os
 import sys
 import math
-import random
 from datetime import datetime
 from typing import List, Dict, Optional, Union, Tuple
 
@@ -527,14 +526,15 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         if debug:
             print(f"Error loading market context: {e}")
     
-    # Generate targets for long positions
+    # TA reversal candidate: a long after downside long-liquidation pressure.
     long_targets = generate_directional_targets(
         clusters.get("long_clusters", []),
-        cascade_data.get("upward_cascade", {}),
+        cascade_data.get("long_cascade", {}),
         current_price,
         "long",
-        market_context,
-        debug
+        market_context=market_context,
+        asset=asset,
+        debug=debug
     )
     
     # Now modify the take-profit levels based on technical analysis
@@ -567,14 +567,15 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
     
     price_targets["long_targets"] = long_targets
     
-    # Generate targets for short positions
+    # TA reversal candidate: a short after upside short-liquidation pressure.
     short_targets = generate_directional_targets(
         clusters.get("short_clusters", []),
-        cascade_data.get("downward_cascade", {}),
+        cascade_data.get("short_cascade", {}),
         current_price,
         "short",
-        market_context,
-        debug
+        market_context=market_context,
+        asset=asset,
+        debug=debug
     )
     
     # Now modify the take-profit levels based on technical analysis
@@ -918,37 +919,9 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             validated_clusters.append(cluster)
     
     if not validated_clusters:
-        # Return a conservative default target with slightly randomized values
-        # to avoid all targets having identical probabilities
-        rand_factor = random.uniform(0.95, 1.05)
-        base_prob = random.uniform(0.4, 0.6)  # Randomize the base probability
-        risk_reward = random.uniform(2.3, 2.7)  # Slightly randomize risk/reward
-        
-        if target_direction == "long":
-            return [{
-                "entry_price": current_price * (0.99 * rand_factor),
-                "target_price": current_price * (1.03 * rand_factor),
-                "take_profit": current_price * (1.05 * rand_factor),
-                "stop_loss": current_price * (0.97 * rand_factor),
-                "size": 0,
-                "trigger_probability": base_prob,
-                "confidence": base_prob * 0.8,  # Lower confidence for default targets
-                "risk_reward": risk_reward,
-                "rationale": f"Default target due to no valid clusters found"
-            }]
-        else:  # short
-            return [{
-                "entry_price": current_price * (1.01 * rand_factor),
-                "target_price": current_price * (0.97 * rand_factor),
-                "take_profit": current_price * (0.95 * rand_factor),
-                "stop_loss": current_price * (1.03 * rand_factor),
-                "size": 0,
-                "trigger_probability": base_prob,
-                "confidence": base_prob * 0.8,  # Lower confidence for default targets
-                "risk_reward": risk_reward,
-                "rationale": f"Default target due to no valid clusters found"
-            }]
-    
+        # No eligible evidence: do not fabricate a price target or confidence score.
+        return []
+
     # Sort clusters by quality rather than just size
     # Consider distance, size, and probability together
     def cluster_quality(cluster):
@@ -1132,12 +1105,9 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                 trigger_probability *= distance_penalty
                 confidence *= distance_penalty
                 
-                # Add some jitter to avoid repeating values (more for lower ranks)
-                jitter_range = 0.05 + (i * 0.02)  # 5% for top cluster, more for others
-                trigger_probability = max(0.01, min(0.8, 
-                    trigger_probability * random.uniform(1 - jitter_range, 1 + jitter_range)))
-                confidence = max(0.01, min(0.8,
-                    confidence * random.uniform(1 - jitter_range, 1 + jitter_range)))
+                # Bound the evidence-based scores without artificial jitter.
+                trigger_probability = max(0.01, min(0.8, trigger_probability))
+                confidence = max(0.01, min(0.8, confidence))
                 
                 # Adjust probability based on price momentum if market context provides historical price data
                 price_1h_ago = None
@@ -1274,12 +1244,12 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                 # Use a more sophisticated fallback calculation
                 distance_pct = abs(price_level - current_price) / current_price * 100
                 
-                # More aggressive exponential decay with random variance
-                decay_rate = 15 + random.uniform(-2, 2)  # Variance in decay rate
+                # Exponential distance decay
+                decay_rate = 15
                 distance_factor = math.exp(-distance_pct / decay_rate)
                 
-                # Size factor with non-linear scaling and randomization
-                size_scaling = random.uniform(800, 1200)  # Random scaling factor
+                # Size factor with non-linear scaling
+                size_scaling = 1000
                 size_factor = min(0.6, math.log1p(size / size_scaling) / 4)
                 
                 # Position count factor - more positions = higher probability
@@ -1298,13 +1268,13 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                 sigmoid_prob = sigmoid(base_prob) * 0.7  # Cap sigmoid at 0.7
                 trigger_probability = (base_prob * 0.6) + (sigmoid_prob * 0.4)
                 
-                # Ensure reasonable bounds with randomization
+                # Bound the score
                 trigger_probability = max(0.05, min(0.7, 
-                    trigger_probability * random.uniform(0.9, 1.1)))
+                    trigger_probability))
                 
                 # Confidence follows a different curve - higher for very low or high probabilities
                 confidence_base = 0.3 + (0.4 * abs(trigger_probability - 0.5) * 2)
-                confidence = max(0.1, min(0.97, confidence_base * random.uniform(0.85, 1.15)))
+                confidence = max(0.1, min(0.97, confidence_base))
         else:
             # Without market context, use a more sophisticated approach than before
             # Calculate distance-based probability with multi-factor formula
@@ -1325,19 +1295,16 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
                 
             distance_factor = min(distance_factor, distance_cap)
             
-            # Size factor with random scaling
-            size_factor = min(0.5, math.log1p(size / random.uniform(900, 1100)) / 4)
+            # Size factor with fixed scaling
+            size_factor = min(0.5, math.log1p(size / 1000) / 4)
             
             # Position count factor
             pos_count = cluster.get("position_count", 1)
             pos_factor = min(0.3, math.log1p(pos_count) / 8)
             
-            # Random factor for natural variation
-            random_factor = random.uniform(-0.05, 0.05)
-            
             # Combine with non-linear weighting
             base_prob = (distance_factor * 0.6) + (size_factor * 0.25) + \
-                       (pos_factor * 0.1) + random_factor
+                       (pos_factor * 0.1)
             
             # Apply sigmoid transformation
             def sigmoid(x, steepness=6, midpoint=0.3):
@@ -1366,9 +1333,9 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             # Combine confidence factors
             confidence = confidence_base + conf_size_factor + conf_pos_factor
             
-            # Add rank-based variation and randomness
+            # Apply rank-based confidence decay
             confidence *= math.exp(-i * 0.4) * 0.25 + 0.75  # Less severe decay for confidence
-            confidence = max(0.1, min(0.97, confidence * random.uniform(0.9, 1.1)))
+            confidence = max(0.1, min(0.97, confidence))
         
         # Calculate entry and target prices with dynamic factors
         if target_direction == "long":
@@ -1394,8 +1361,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             
             # Calculate target based on liquidation level and expected impact
             price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
-            if price_impact < 0.5:  # If impact is very small, use a minimum sensible value
-                price_impact = random.uniform(1.0, 2.0)
+            price_impact = max(0.0, price_impact)
                 
             # Calculate take-profit with dynamic impact factor
             take_profit = current_price * (1 + price_impact / 100)
@@ -1434,8 +1400,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             
             # Calculate target based on liquidation level and expected impact
             price_impact = min(5.0, cascade_data.get("expected_price_impact", 1))  # Get from cascade data
-            if price_impact < 0.5:  # If impact is very small, use a minimum sensible value
-                price_impact = random.uniform(1.0, 2.0)
+            price_impact = max(0.0, price_impact)
                 
             # Calculate take-profit with dynamic impact factor
             take_profit = current_price * (1 - price_impact / 100)

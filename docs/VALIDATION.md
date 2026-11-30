@@ -1,0 +1,16 @@
+# Analytical validation and strategy boundaries
+
+The system models forced buying when shorts liquidate and forced selling when longs liquidate. It supports two distinct analytical hypotheses: continuation through an opposite-side liquidation cluster, and a potential reversal after a same-side liquidation flush when market context indicates absorption or exhaustion. Neither hypothesis is evidence of profitability without historical evaluation.
+
+The TA targeting path retains its same-side mapping; continuation targeting retains its opposite-side mapping. Execution uses passive limit-order constraints and must not be silently converted into breakout execution.
+
+The simplified cascade paths are conditional scenarios starting from the nearest eligible liquidation trigger. They are not statistically calibrated event probabilities. The main orderbook simulator is a separate implementation.
+
+## Validation status
+
+- Regression tests cover the simplified cascade's direction, nearest trigger, and reachable levels.
+- Beta calculations use matching sample covariance and variance normalization.
+- Target generation no longer invents random scores or fallback opportunities when all clusters are invalid.
+- Remaining work: validate the primary orderbook simulation (mark-price triggers, marginal vs average fill prices, depth exhaustion), audit asset quantity versus USD notional, distinguish observed positions from modeled fills, trace scoring and execution contracts, and evaluate both strategies with timestamped historical data.
+
+Public snapshots intentionally exclude private production configuration and proprietary deployment history.

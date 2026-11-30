@@ -58,7 +58,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         for cluster in long_clusters:
             center_price = cluster.get("center_price", 0)
             # Only include clusters within 50% of current price
-            if 0.5 * current_price <= center_price <= 1.5 * current_price:
+            if 0.5 * current_price <= center_price < current_price:
                 valid_clusters.append(cluster)
                 
         if debug and len(valid_clusters) < len(long_clusters):
@@ -126,7 +126,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         critical_threshold = closest_significant_cluster.get("center_price") if closest_significant_cluster else None
         
         # Calculate confidence based on cluster quality and sample size
-        confidence = min(0.9, 0.3 + (0.7 * min(1.0, len(valid_clusters) / 5)))
+        confidence = min(0.9, 0.3 + (0.7 * min(1.0, len(valid_clusters) / 5))) if valid_clusters else 0.0
         
         # Update cascade data
         cascade["long_cascade"] = {
@@ -144,7 +144,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         for cluster in short_clusters:
             center_price = cluster.get("center_price", 0)
             # Only include clusters within 50% of current price
-            if 0.5 * current_price <= center_price <= 1.5 * current_price:
+            if current_price < center_price <= 1.5 * current_price:
                 valid_clusters.append(cluster)
                 
         if debug and len(valid_clusters) < len(short_clusters):
@@ -212,7 +212,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         critical_threshold = closest_significant_cluster.get("center_price") if closest_significant_cluster else None
         
         # Calculate confidence based on cluster quality and sample size
-        confidence = min(0.9, 0.3 + (0.7 * min(1.0, len(valid_clusters) / 5)))
+        confidence = min(0.9, 0.3 + (0.7 * min(1.0, len(valid_clusters) / 5))) if valid_clusters else 0.0
         
         # Update cascade data
         cascade["short_cascade"] = {
@@ -226,115 +226,58 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
     return cascade
 
 def simulate_cascade_paths(clusters, current_price):
+    """Simulate conditional paths after an external move reaches the first cluster.
+
+    This is a simplified scenario, not an unconditional probability forecast.
+    Each direction starts at its nearest eligible liquidation level. Subsequent
+    levels are processed only if the simulated move actually reaches them.
+    The input cluster side refers to the liquidated position, not a new trade.
     """
-    Simulate possible cascade paths to predict price trajectories
-    
-    Args:
-        clusters: Dictionary with long and short clusters
-        current_price: Current market price
-        
-    Returns:
-        Dictionary with possible cascade paths and their probabilities
-    """
-    paths = {
-        "upward": [],   # Paths for upward price movement
-        "downward": []  # Paths for downward price movement
-    }
-    
-    # Sort long and short clusters by price
-    long_clusters = sorted(clusters.get("long_clusters", []), key=lambda x: x["center_price"])
-    short_clusters = sorted(clusters.get("short_clusters", []), key=lambda x: x["center_price"], reverse=True)
-    
-    # Simulate downward paths (long liquidations)
-    if long_clusters:
-        path = {
-            "starting_price": current_price,
-            "steps": [],
-            "cumulative_impact": 0,
-            "probability": 0.5  # Default probability
-        }
-        
-        current_step_price = current_price
-        cumulative_impact = 0
-        cumulative_prob = 1.0
-        
-        for i, cluster in enumerate(long_clusters):
-            # Only include clusters above the current price (must be hit to trigger)
-            if cluster["center_price"] <= current_step_price:
-                continue
-                
-            # Calculate impact of this cluster
-            step_impact = min(5.0, cluster["total_size"] / 1000) if cluster["total_size"] > 0 else 0
-            cumulative_impact += step_impact
-            
-            # Update current price after liquidation
-            next_price = current_step_price * (1 - step_impact / 100)
-            
-            # Calculate probability of this step (declining with each step)
-            step_prob = cluster.get("trigger_probability", 0.5) * (0.8 ** i)
-            cumulative_prob *= step_prob
-            
-            # Add step to path
-            path["steps"].append({
-                "price_level": cluster["center_price"],
+    paths = {"upward": [], "downward": []}
+    if current_price <= 0:
+        return paths
+
+    for direction, key, sign in (
+        ("downward", "long_clusters", -1),
+        ("upward", "short_clusters", 1),
+    ):
+        eligible = [
+            cluster for cluster in clusters.get(key, [])
+            if cluster.get("center_price", 0) > 0
+            and sign * (cluster["center_price"] - current_price) > 0
+            and cluster.get("total_size", 0) > 0
+        ]
+        eligible.sort(key=lambda c: c["center_price"], reverse=sign < 0)
+        if not eligible:
+            continue
+
+        trigger_price = eligible[0]["center_price"]
+        simulated_price = trigger_price
+        cumulative_probability = 1.0
+        steps = []
+
+        for i, cluster in enumerate(eligible):
+            level = cluster["center_price"]
+            if sign * (simulated_price - level) < 0:
+                break
+            impact = min(5.0, cluster["total_size"] / 1000)
+            next_price = simulated_price * (1 + sign * impact / 100)
+            probability = max(0.0, min(1.0, cluster.get("trigger_probability", 0.5))) * (0.8 ** i)
+            cumulative_probability *= probability
+            steps.append({
+                "price_level": level,
                 "next_price": next_price,
-                "impact": step_impact,
-                "probability": step_prob
+                "impact": impact,
+                "probability": probability,
             })
-            
-            current_step_price = next_price
-        
-        # Finalize path
-        if path["steps"]:
-            path["ending_price"] = current_step_price
-            path["cumulative_impact"] = cumulative_impact
-            path["probability"] = min(0.95, cumulative_prob)
-            paths["downward"].append(path)
-    
-    # Simulate upward paths (short liquidations)
-    if short_clusters:
-        path = {
+            simulated_price = next_price
+
+        paths[direction].append({
             "starting_price": current_price,
-            "steps": [],
-            "cumulative_impact": 0,
-            "probability": 0.5  # Default probability
-        }
-        
-        current_step_price = current_price
-        cumulative_impact = 0
-        cumulative_prob = 1.0
-        
-        for i, cluster in enumerate(short_clusters):
-            # Only include clusters below the current price (must be hit to trigger)
-            if cluster["center_price"] >= current_step_price:
-                continue
-                
-            # Calculate impact of this cluster
-            step_impact = min(5.0, cluster["total_size"] / 1000) if cluster["total_size"] > 0 else 0
-            cumulative_impact += step_impact
-            
-            # Update current price after liquidation
-            next_price = current_step_price * (1 + step_impact / 100)
-            
-            # Calculate probability of this step (declining with each step)
-            step_prob = cluster.get("trigger_probability", 0.5) * (0.8 ** i)
-            cumulative_prob *= step_prob
-            
-            # Add step to path
-            path["steps"].append({
-                "price_level": cluster["center_price"],
-                "next_price": next_price,
-                "impact": step_impact,
-                "probability": step_prob
-            })
-            
-            current_step_price = next_price
-        
-        # Finalize path
-        if path["steps"]:
-            path["ending_price"] = current_step_price
-            path["cumulative_impact"] = cumulative_impact
-            path["probability"] = min(0.95, cumulative_prob)
-            paths["upward"].append(path)
-    
+            "trigger_price": trigger_price,
+            "ending_price": simulated_price,
+            "cumulative_impact": abs(simulated_price / trigger_price - 1) * 100,
+            "probability": min(0.95, cumulative_probability),
+            "steps": steps,
+        })
     return paths
