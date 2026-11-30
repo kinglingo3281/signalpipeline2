@@ -39,3 +39,15 @@ def test_gap_entry_is_not_assumed_filled_at_requested_price():
     fixture_data = data()
     fixture_data["bars"]["SYNTH_A"][0].update(open=94, low=93)
     assert run(fixture_data, 3)["results"][0]["outcome"] == "ambiguous_gap_entry"
+
+
+def test_delayed_window_is_explicit_and_never_uses_partial_bar():
+    fixture_data=data()
+    fixture_data["signals"][0]["generated_at"]="2024-12-31T23:59:45Z"
+    strict=run(fixture_data,3)["results"][0]
+    assert strict["outcome"]=="insufficient_data"
+    delayed=run(fixture_data,3,max_start_delay_seconds=60)["results"][0]
+    assert delayed["outcome"]=="target"
+    assert delayed["start_delay_seconds"]==15
+    assert delayed["evaluation_start"]=="2025-01-01T00:00:00+00:00"
+    assert run(fixture_data,3,max_start_delay_seconds=10)["results"][0]["outcome"]=="insufficient_data"

@@ -37,10 +37,10 @@ def calibrate(results, minimum=30, train_fraction=.7, prior_strength=10):
                 calibrated_brier=brier(lambda r:rates[bucket(r["trigger_score"])]))
 
 
-def report(dataset,horizon_hours=24,fee_bps=0,minimum=30):
-    replay=run(dataset,horizon_hours,fee_bps)
+def report(dataset,horizon_hours=24,fee_bps=0,minimum=30,max_start_delay_seconds=0):
+    replay=run(dataset,horizon_hours,fee_bps,max_start_delay_seconds)
     rows=replay["results"]
-    return {"dataset_kind":replay["dataset_kind"],"horizon_hours":horizon_hours,"overall":calibrate(rows,minimum),
+    return {"dataset_kind":replay["dataset_kind"],"horizon_hours":horizon_hours,"max_start_delay_seconds":max_start_delay_seconds,"overall":calibrate(rows,minimum),
             "by_strategy":{key:calibrate([r for r in rows if r["strategy"]==key],minimum)
                            for key in sorted({r["strategy"] for r in rows})}}
 
@@ -50,5 +50,6 @@ if __name__=="__main__":
     parser.add_argument("dataset",type=Path)
     parser.add_argument("--horizon-hours",type=float,default=24)
     parser.add_argument("--minimum",type=int,default=30)
+    parser.add_argument("--max-start-delay-seconds",type=float,default=0)
     args=parser.parse_args()
-    print(json.dumps(report(json.loads(args.dataset.read_text()),args.horizon_hours,minimum=args.minimum),indent=2,allow_nan=False))
+    print(json.dumps(report(json.loads(args.dataset.read_text()),args.horizon_hours,minimum=args.minimum,max_start_delay_seconds=args.max_start_delay_seconds),indent=2,allow_nan=False))

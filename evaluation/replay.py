@@ -41,8 +41,14 @@ def parse_bars(rows):
     return result
 
 
-def evaluate_signal(signal, bars, horizon_hours=24, round_trip_fee_bps=0):
-    start = instant(signal["generated_at"])
+def evaluate_signal(signal, bars, horizon_hours=24, round_trip_fee_bps=0, max_start_delay_seconds=0):
+    generated = instant(signal["generated_at"])
+    max_delay = number(max_start_delay_seconds)
+    if max_delay < 0:
+        raise ValueError("invalid start delay")
+    # Optional delayed-entry experiment: start at the next complete candle only.
+    # This evaluates a different entry window, never the missing partial candle.
+    start = next((b[0] for b in bars if generated <= b[0] <= generated + timedelta(seconds=max_delay)), generated)
     deadline = start + timedelta(hours=number(horizon_hours))
     round_trip_fee_bps = number(round_trip_fee_bps)
     if deadline <= start or round_trip_fee_bps < 0:
@@ -62,7 +68,8 @@ def evaluate_signal(signal, bars, horizon_hours=24, round_trip_fee_bps=0):
     continuous = bool(selected) and selected[0][0] == start and selected[-1][1] == deadline
     continuous = continuous and all(a[1] == b[0] for a, b in zip(selected, selected[1:]))
     out = {"id": signal.get("id"), "asset": signal["asset"], "strategy": strategy,
-           "generated_at": start.isoformat(), "horizon_end": deadline.isoformat(),
+           "generated_at": generated.isoformat(), "evaluation_start": start.isoformat(),
+           "start_delay_seconds": (start-generated).total_seconds(), "horizon_end": deadline.isoformat(),
            "entry_mode": mode, "direction": side, "complete_horizon": continuous,
            "entry_touched": None, "outcome": "insufficient_data", "net_return": None}
     score = signal.get("trigger_probability")
@@ -134,12 +141,13 @@ def summarize(results):
             "entry_score_reliability": reliability}
 
 
-def run(dataset, horizon_hours=24, round_trip_fee_bps=0):
+def run(dataset, horizon_hours=24, round_trip_fee_bps=0, max_start_delay_seconds=0):
     bars = {asset: parse_bars(rows) for asset, rows in dataset["bars"].items()}
-    results = [evaluate_signal(signal, bars.get(signal["asset"], []), horizon_hours, round_trip_fee_bps)
+    results = [evaluate_signal(signal, bars.get(signal["asset"], []), horizon_hours, round_trip_fee_bps, max_start_delay_seconds)
                for signal in dataset["signals"]]
     return {"dataset_kind": dataset.get("dataset_kind", "unspecified"),
             "horizon_hours": horizon_hours, "round_trip_fee_bps": round_trip_fee_bps,
+            "max_start_delay_seconds": max_start_delay_seconds,
             "overall": summarize(results),
             "by_strategy": {strategy: summarize([r for r in results if r["strategy"] == strategy])
                             for strategy in sorted({r["strategy"] for r in results})},
@@ -151,8 +159,9 @@ def main():
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--horizon-hours", type=float, default=24)
     parser.add_argument("--fee-bps", type=float, default=0)
+    parser.add_argument("--max-start-delay-seconds", type=float, default=0)
     args = parser.parse_args()
-    print(json.dumps(run(json.loads(args.dataset.read_text()), args.horizon_hours, args.fee_bps),
+    print(json.dumps(run(json.loads(args.dataset.read_text()), args.horizon_hours, args.fee_bps, args.max_start_delay_seconds),
                      indent=2, allow_nan=False))
 
 
