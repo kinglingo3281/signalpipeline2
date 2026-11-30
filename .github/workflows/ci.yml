@@ -30,3 +30,6 @@ jobs:
 
       - name: Calibration smoke test (synthetic only)
         run: python -m evaluation.calibration evaluation/fixtures/synthetic_scenarios.json --horizon-hours 3
+
+      - name: Generate cross-repository contract fixture
+        run: python -m evaluation.export_contract_fixture /tmp/analysis-contract.json

@@ -54,3 +54,5 @@ For nonaligned historical timestamps, `--max-start-delay-seconds 60` optionally 
 ## Module boundaries
 
 Archive discovery and support/resistance loading now live in `trading/analysis_files.py`; exchange response parsing in `data_collection/position_parsers.py`; orderbook risk calculations in `analysis/orderbook_risk.py`; pandas-only candle calculations and technical-level selection in `utils/technical_indicators.py` and `utils/technical_levels.py`. Existing entrypoint imports remain available. Regression tests exercise these modules without network calls. The active support/resistance loader uses the same archive root and exact asset filenames as the archive discovery helper.
+
+Directional candidate generation now lives in `utils/directional_targets.py`, with its duration estimator injected and shared geometry/momentum rules in `utils/target_math.py`. `python -m evaluation.export_contract_fixture /tmp/analysis-contract.json` executes actual clustering, cascade scoring and both targeting paths against a deterministic synthetic snapshot without external market calls. CI verifies both long and short directions and produces the cross-repository integration input.
