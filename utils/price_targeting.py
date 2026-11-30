@@ -490,6 +490,21 @@ def create_range_from_target(target, direction, current_price, asset, market_con
     
     return range_item
 
+def opposite_side(side):
+    """Translate a liquidated position's side into the direction of forced flow."""
+    return {"long": "short", "short": "long"}.get(side, "neutral")
+
+
+def valid_trade_geometry(target, direction):
+    try:
+        entry, stop, take = (float(target[key]) for key in ("entry_price", "stop_loss", "take_profit"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(math.isfinite(value) and value > 0 for value in (entry, stop, take)):
+        return False
+    return stop < entry < take if direction == "long" else take < entry < stop if direction == "short" else False
+
+
 def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKNOWN", debug=False):
     """
     Generate price targets based on liquidation clusters but with TA-based take-profit levels
@@ -512,14 +527,14 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         "short_targets": [], # Targets for short positions (sell)
         "ranges": [],         # Combined ranges for both directions
         "recommendation": {},
-        "is_ta_based": True   # Flag to identify this as TA-based
+        "is_ta_based": True,
+        "strategy": "liquidation_reversal"
     }
     
     # Get market context if available
     market_context = None
     try:
-        from market_context import get_market_context
-        market_context = get_market_context(asset, current_price, debug)
+        market_context = get_market_context(asset, current_price, debug) if get_market_context else None
         if debug:
             print(f"Market context loaded for {asset}")
     except Exception as e:
@@ -565,6 +580,9 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         # Add explanation about TA level
         target["rationale"] += " [Using TA-based take-profit]"
     
+    long_targets = [target for target in long_targets if valid_trade_geometry(target, "long")]
+    for target in long_targets:
+        target.update(strategy="liquidation_reversal", liquidation_side="long", entry_mode="passive_limit")
     price_targets["long_targets"] = long_targets
     
     # TA reversal candidate: a short after upside short-liquidation pressure.
@@ -606,6 +624,9 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         # Add explanation about TA level
         target["rationale"] += " [Using TA-based take-profit]"
     
+    short_targets = [target for target in short_targets if valid_trade_geometry(target, "short")]
+    for target in short_targets:
+        target.update(strategy="liquidation_reversal", liquidation_side="short", entry_mode="passive_limit")
     price_targets["short_targets"] = short_targets
     
     # Generate combined trading ranges with both types of targets
@@ -748,6 +769,8 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
         ranges.append(range_item)
     
     # Add ranges to the output
+    for range_item in ranges:
+        range_item.update(strategy="liquidation_reversal", liquidation_side=range_item["direction"], entry_mode="passive_limit")
     price_targets["ranges"] = ranges
     
     # Generate recommendations summary
@@ -797,7 +820,8 @@ def generate_price_targets(clusters, cascade_data, current_price, asset="UNKNOWN
         "long_targets": [],  # Targets for long positions (buy)
         "short_targets": [], # Targets for short positions (sell)
         "ranges": [],         # Combined ranges for both directions
-        "recommendation": {}
+        "recommendation": {},
+        "strategy": "liquidation_continuation"
     }
     
     # Get market context if available
@@ -815,7 +839,8 @@ def generate_price_targets(clusters, cascade_data, current_price, asset="UNKNOWN
     # Get essential data from cascade analysis
     long_cascade = cascade_data.get("long_cascade", {})
     short_cascade = cascade_data.get("short_cascade", {})
-    dominant_direction = cascade_data.get("dominant_direction", "neutral")
+    dominant_side = cascade_data.get("dominant_direction", "neutral")
+    dominant_direction = opposite_side(dominant_side)
     
     # Extract clusters for processing
     long_clusters = clusters.get("long_clusters", [])
@@ -843,6 +868,11 @@ def generate_price_targets(clusters, cascade_data, current_price, asset="UNKNOWN
         debug
     )
     
+    for target in long_targets:
+        target.update(strategy="liquidation_continuation", liquidation_side="short", entry_mode="breakout_candidate")
+    for target in short_targets:
+        target.update(strategy="liquidation_continuation", liquidation_side="long", entry_mode="breakout_candidate")
+
     # Add targets to price targets
     price_targets["long_targets"] = long_targets
     price_targets["short_targets"] = short_targets
@@ -1501,7 +1531,11 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
         }
         priority_score = calculate_trade_priority(temp_range_data, market_context)
         
+        if not valid_trade_geometry({"entry_price": entry_price, "stop_loss": stop_loss, "take_profit": take_profit}, target_direction):
+            continue
+        risk_reward = abs(take_profit - entry_price) / abs(entry_price - stop_loss)
         targets.append({
+            "source_cluster": {"center_price": price_level, "price_range": cluster_price_range},
             "entry_price": entry_price,
             "target_price": price_level,
             "take_profit": take_profit,
@@ -1551,7 +1585,7 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
     ranges = []
     
     # First prioritize the dominant direction from cascade analysis
-    dominant_direction = cascade_data.get("dominant_direction", "neutral")
+    dominant_direction = opposite_side(cascade_data.get("dominant_direction", "neutral"))
     
     # For neutral conditions, just use the most promising target from either direction
     if dominant_direction == "neutral" or cascade_data.get("overall_probability", 0) < 0.2:
@@ -1579,10 +1613,10 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
                 "stop_loss": target.get("stop_loss", 0),
                 "take_profit": target.get("take_profit", 0),
                 "risk_reward": target.get("risk_reward", 0),
-                "cascade_probability": cascade_data.get(f"{direction}_cascade", {}).get("probability", 0),
-                "risk_level": cascade_data.get(f"{direction}_cascade", {}).get("risk_level", "UNKNOWN"),
+                "cascade_probability": cascade_data.get(f"{opposite_side(direction)}_cascade", {}).get("probability", 0),
+                "risk_level": cascade_data.get(f"{opposite_side(direction)}_cascade", {}).get("risk_level", "UNKNOWN"),
                 "confidence": target.get("confidence", 
-                              cascade_data.get(f"{direction}_cascade", {}).get("confidence", 0.5)),
+                              cascade_data.get(f"{opposite_side(direction)}_cascade", {}).get("confidence", 0.5)),
                 "trigger_probability": target.get("trigger_probability", 0.1),
                 "price_change": (target.get("entry_price", 0) - current_price) / current_price * 100,
                 "rationale": target.get("rationale", "")
@@ -1590,7 +1624,7 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
             
             # Add time estimates based on liquidation metrics if this isn't a TA-based target
             if "is_ta_based" not in target or not target["is_ta_based"]:
-                cascade_key = f"{direction}_cascade"
+                cascade_key = f"{opposite_side(direction)}_cascade"
                 liquidation_time_estimates = estimate_liquidation_trade_duration(
                     entry_price=range_item["entry"],
                     target_price=range_item["take_profit"],
@@ -1635,10 +1669,10 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
                 "stop_loss": target.get("stop_loss", 0),
                 "take_profit": target.get("take_profit", 0),
                 "risk_reward": target.get("risk_reward", 0),
-                "cascade_probability": cascade_data.get(f"{dominant_direction}_cascade", {}).get("probability", 0),
-                "risk_level": cascade_data.get(f"{dominant_direction}_cascade", {}).get("risk_level", "UNKNOWN"),
+                "cascade_probability": cascade_data.get(f"{opposite_side(dominant_direction)}_cascade", {}).get("probability", 0),
+                "risk_level": cascade_data.get(f"{opposite_side(dominant_direction)}_cascade", {}).get("risk_level", "UNKNOWN"),
                 "confidence": target.get("confidence", 
-                              cascade_data.get(f"{dominant_direction}_cascade", {}).get("confidence", 0.5)),
+                              cascade_data.get(f"{opposite_side(dominant_direction)}_cascade", {}).get("confidence", 0.5)),
                 "trigger_probability": target.get("trigger_probability", 0.1),
                 "price_change": (target.get("entry_price", 0) - current_price) / current_price * 100,
                 "rationale": target.get("rationale", "")
@@ -1646,7 +1680,7 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
             
             # Add time estimates based on liquidation metrics if this isn't a TA-based target
             if "is_ta_based" not in target or not target["is_ta_based"]:
-                cascade_key = f"{dominant_direction}_cascade"
+                cascade_key = f"{opposite_side(dominant_direction)}_cascade"
                 liquidation_time_estimates = estimate_liquidation_trade_duration(
                     entry_price=range_item["entry"],
                     target_price=range_item["take_profit"],
@@ -1678,10 +1712,10 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
                 "stop_loss": target.get("stop_loss", 0),
                 "take_profit": target.get("take_profit", 0),
                 "risk_reward": target.get("risk_reward", 0),
-                "cascade_probability": cascade_data.get(f"{counter_direction}_cascade", {}).get("probability", 0),
-                "risk_level": cascade_data.get(f"{counter_direction}_cascade", {}).get("risk_level", "UNKNOWN"),
+                "cascade_probability": cascade_data.get(f"{opposite_side(counter_direction)}_cascade", {}).get("probability", 0),
+                "risk_level": cascade_data.get(f"{opposite_side(counter_direction)}_cascade", {}).get("risk_level", "UNKNOWN"),
                 "confidence": target.get("confidence", 
-                              cascade_data.get(f"{counter_direction}_cascade", {}).get("confidence", 0.5)),
+                              cascade_data.get(f"{opposite_side(counter_direction)}_cascade", {}).get("confidence", 0.5)),
                 "trigger_probability": target.get("trigger_probability", 0.1),
                 "price_change": (target.get("entry_price", 0) - current_price) / current_price * 100,
                 "rationale": target.get("rationale", "")
@@ -1689,7 +1723,7 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
             
             # Add time estimates based on liquidation metrics if this isn't a TA-based target
             if "is_ta_based" not in target or not target["is_ta_based"]:
-                cascade_key = f"{counter_direction}_cascade"
+                cascade_key = f"{opposite_side(counter_direction)}_cascade"
                 liquidation_time_estimates = estimate_liquidation_trade_duration(
                     entry_price=range_item["entry"],
                     target_price=range_item["take_profit"],
@@ -1711,6 +1745,8 @@ def generate_trading_ranges(long_targets, short_targets, cascade_data, current_p
                 
             ranges.append(range_item)
     
+    for range_item in ranges:
+        range_item.update(strategy="liquidation_continuation", liquidation_side=opposite_side(range_item["direction"]), entry_mode="breakout_candidate")
     return ranges
 
 def generate_recommendation_summary(direction, probability, risk_level, current_price, ranges):
@@ -2022,8 +2058,10 @@ def estimate_liquidation_trade_duration(entry_price, target_price, stop_price, d
             if cascade_key in cascade_data:
                 cascade_prob = cascade_data[cascade_key].get("probability", 0.1)
             # Also check for direct cascade_probability key as fallback
+            elif "probability" in cascade_data:
+                cascade_prob = cascade_data["probability"]
             elif "cascade_probability" in cascade_data:
-                cascade_prob = cascade_data.get("cascade_probability", 0.1)
+                cascade_prob = cascade_data["cascade_probability"]
     
     # Higher cascade probability = faster expected movement
     if cascade_prob > 0.7:

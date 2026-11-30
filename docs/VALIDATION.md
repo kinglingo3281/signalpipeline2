@@ -14,3 +14,7 @@ The simplified cascade paths are conditional scenarios starting from the nearest
 - Remaining work: validate the primary orderbook simulation (mark-price triggers, marginal vs average fill prices, depth exhaustion), audit asset quantity versus USD notional, distinguish observed positions from modeled fills, trace scoring and execution contracts, and evaluate both strategies with timestamped historical data.
 
 Public snapshots intentionally exclude private production configuration and proprietary deployment history.
+
+## Strategy contract
+
+`liquidation_side` identifies the existing position being liquidated, while `direction` identifies the candidate trade. Continuation and reversal are separate candidate strategies. Continuation candidates are labeled `breakout_candidate`, not automatically executable orders. Reversal candidates are labeled `passive_limit`; their actual performance and absorption conditions remain to be validated. Cascade summary statistics are computed before targeting, and risk enhancements are no longer discarded by a duplicate generation pass. These labels describe analytical intent and do not enable new execution behavior.

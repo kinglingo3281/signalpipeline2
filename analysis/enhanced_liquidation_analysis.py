@@ -345,6 +345,31 @@ class EnhancedLiquidationAnalysis:
             if self.enhanced_clusters:
                 self.clusters = self.enhanced_clusters
         
+        # Determine overall cascade risk by comparing long and short cascade probabilities
+        long_risk = self.cascade_probabilities["long_cascade"]["probability"]
+        long_risk_level = self.cascade_probabilities["long_cascade"]["risk_level"]
+        short_risk = self.cascade_probabilities["short_cascade"]["probability"]
+        short_risk_level = self.cascade_probabilities["short_cascade"]["risk_level"]
+        
+        # Add overall risk assessment to the cascade probabilities data
+        self.cascade_probabilities["overall_probability"] = max(long_risk, short_risk)
+        self.cascade_probabilities["dominant_direction"] = "long" if long_risk > short_risk else "short" if short_risk > long_risk else "neutral"
+        dominant_direction = self.cascade_probabilities["dominant_direction"]
+        self.cascade_probabilities["risk_level"] = long_risk_level if long_risk >= short_risk else short_risk_level
+        overall_risk = self.cascade_probabilities["risk_level"]
+        
+        if dominant_direction == "long":  # Long liquidations (price decreasing)
+            direction_text = "downside"
+        elif dominant_direction == "short":  # Short liquidations (price increasing)
+            direction_text = "upside"
+        else:
+            direction_text = "neutral"
+        
+        # Print cascade risk assessment
+        print(f"Cascade Risk Assessment: {overall_risk}")
+        print(f"Long Cascade Risk: {long_risk} ({self.cascade_probabilities['long_cascade']['probability']:.2f})")
+        print(f"Short Cascade Risk: {short_risk} ({self.cascade_probabilities['short_cascade']['probability']:.2f})")
+        
         # Generate price targets
         if self.debug:
             print(f"Generating price targets for {self.asset}...")
@@ -366,64 +391,6 @@ class EnhancedLiquidationAnalysis:
                 self.data["orderbook_analysis"]
             )
             
-        # Determine overall cascade risk by comparing long and short cascade probabilities
-        long_risk = self.cascade_probabilities["long_cascade"]["probability"]
-        long_risk_level = self.cascade_probabilities["long_cascade"]["risk_level"]
-        short_risk = self.cascade_probabilities["short_cascade"]["probability"]
-        short_risk_level = self.cascade_probabilities["short_cascade"]["risk_level"]
-        
-        # Add overall risk assessment to the cascade probabilities data
-        self.cascade_probabilities["dominant_direction"] = "long" if long_risk > short_risk else "short"
-        dominant_direction = self.cascade_probabilities["dominant_direction"]
-        self.cascade_probabilities["risk_level"] = long_risk_level if dominant_direction == "long" else short_risk_level
-        overall_risk = self.cascade_probabilities["risk_level"]
-        
-        if dominant_direction == "long":  # Long liquidations (price decreasing)
-            direction_text = "downside"
-        else:  # Short liquidations (price increasing)
-            direction_text = "upside"
-        
-        # Print cascade risk assessment
-        print(f"Cascade Risk Assessment: {overall_risk}")
-        print(f"Long Cascade Risk: {long_risk} ({self.cascade_probabilities['long_cascade']['probability']:.2f})")
-        print(f"Short Cascade Risk: {short_risk} ({self.cascade_probabilities['short_cascade']['probability']:.2f})")
-        
-        # Generate price targets based on clusters and cascade probabilities
-        print("\nStep 4: Generating price targets...")
-        
-        # Get market context if available
-        if MARKET_CONTEXT_AVAILABLE:
-            try:
-                print("  Getting market context for enhanced targeting...")
-                # This will automatically integrate with the price_targeting module
-                self.price_targets = generate_price_targets(
-                    self.clusters, 
-                    self.cascade_probabilities, 
-                    self.current_price, 
-                    self.asset,
-                    self.debug
-                )
-            except Exception as e:
-                if self.debug:
-                    print(f"Error getting market context: {e}")
-                # Fallback to basic targeting
-                self.price_targets = generate_price_targets(
-                    self.clusters, 
-                    self.cascade_probabilities, 
-                    self.current_price, 
-                    self.asset,
-                    self.debug
-                )
-        else:
-            # Use basic targeting without market context
-            self.price_targets = generate_price_targets(
-                self.clusters, 
-                self.cascade_probabilities, 
-                self.current_price, 
-                self.asset,
-                self.debug
-            )
-        
         # Print top recommendation if available
         # Print trading recommendations with enhanced details
         ranges = self.price_targets.get("ranges", [])
@@ -950,8 +917,8 @@ class EnhancedLiquidationAnalysis:
                weight='bold', color=risk_color)
         
         # Add direction bias
-        bias_color = 'green' if dominant_direction == "long" else 'red' if dominant_direction == "short" else 'gray'
-        ax.text(0.5, 0.8, f"Direction Bias: {direction_display}", ha='center', fontsize=14, 
+        bias_color = 'red' if dominant_direction == "long" else 'green' if dominant_direction == "short" else 'gray'
+        ax.text(0.5, 0.8, f"Dominant Liquidation Side: {direction_display}", ha='center', fontsize=14, 
                weight='bold', color=bias_color)
         
         # Add probability percentage

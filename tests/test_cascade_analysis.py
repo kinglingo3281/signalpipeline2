@@ -8,7 +8,7 @@ def cluster(price, size=5000):
 def test_correct_liquidation_sides_and_nearest_trigger():
     clusters = {
         "long_clusters": [cluster(90), cluster(95), cluster(105)],
-        "short_clusters": [cluster(110), cluster(105), cluster(95)],
+        "short_clusters": [cluster(111), cluster(105), cluster(95)],
     }
     result = simulate_cascade_paths(clusters, 100)
     down = result["downward"][0]
