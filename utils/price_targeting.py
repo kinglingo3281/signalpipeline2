@@ -48,6 +48,7 @@ def find_technical_take_profit(entry_price, cluster_range, direction, asset, cur
         Price level to use as take-profit
     """
     # Get technical levels from existing market_context module
+    context = None
     try:
         if get_market_context:
             context = get_market_context(asset, current_price)
@@ -124,9 +125,11 @@ def find_technical_take_profit(entry_price, cluster_range, direction, asset, cur
     except Exception as e:
         print(f"Error finding technical take profit: {e}")
         
-        # Fall back to original method with technical levels (not using key_levels property)
+        # Fall back to original method only when a market context exists.
         try:
             levels = []
+            if context is None:
+                raise ValueError("No market context for technical levels")
             if direction == "long":
                 # For longs, we want resistance levels above entry
                 resistance_levels = context.context_data["support_resistance"].get("resistance_levels", [])

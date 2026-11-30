@@ -23,20 +23,8 @@ def extract_trades_from_file(file_path, asset):
             market_bias = data["market_bias"].get("bias", "neutral").lower()
             bias_strength = data["market_bias"].get("bias_strength", 0.0)
             
-        # Extract support/resistance levels if present
-        support_levels = []
-        resistance_levels = []
-        # Try using the helper function first
-        sr_data = get_sr_data(data)
-        if sr_data:
-            support_levels = sr_data.get("support_levels", [])
-            resistance_levels = sr_data.get("resistance_levels", [])
-            # Successfully extracted S/R levels using helper function
-        # Fall back to direct access if helper function didn't find anything
-        elif "support_resistance" in data:
-            support_levels = data["support_resistance"].get("support_levels", [])
-            resistance_levels = data["support_resistance"].get("resistance_levels", [])
-            # Extracted S/R levels directly
+        # Archive helper returns a pair of level lists, including empty lists.
+        support_levels, resistance_levels = get_sr_data(data)
         # Ensure we have the right format
         if not isinstance(support_levels, list):
             support_levels = []
