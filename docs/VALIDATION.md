@@ -18,3 +18,5 @@ Public snapshots intentionally exclude private production configuration and prop
 ## Strategy contract
 
 `liquidation_side` identifies the existing position being liquidated, while `direction` identifies the candidate trade. Continuation and reversal are separate candidate strategies. Continuation candidates are labeled `breakout_candidate`, not automatically executable orders. Reversal candidates are labeled `passive_limit`; their actual performance and absorption conditions remain to be validated. Cascade summary statistics are computed before targeting, and risk enhancements are no longer discarded by a duplicate generation pass. These labels describe analytical intent and do not enable new execution behavior.
+
+The reversal targeting path uses the shared market-context loader rather than shadowing it with a local import. The regression suite checks that the context actually reaches both directions.

@@ -42,3 +42,15 @@ def test_invalid_trade_geometry_is_rejected():
     assert not targeting.valid_trade_geometry({"entry_price": 100, "stop_loss": 101, "take_profit": 103}, "long")
     assert not targeting.valid_trade_geometry({"entry_price": 100, "stop_loss": 102, "take_profit": 103}, "short")
     assert not targeting.valid_trade_geometry({"entry_price": 100, "stop_loss": 98, "take_profit": float("nan")}, "long")
+
+
+def test_reversal_path_uses_loaded_market_context(monkeypatch):
+    sentinel = object()
+    contexts = []
+    def record(*args, **kwargs):
+        contexts.append(kwargs["market_context"])
+        return []
+    monkeypatch.setattr(targeting, "get_market_context", lambda *args: sentinel)
+    monkeypatch.setattr(targeting, "generate_directional_targets", record)
+    targeting.generate_ta_price_targets({}, {}, 100, "TEST")
+    assert contexts == [sentinel, sentinel]

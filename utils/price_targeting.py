@@ -630,12 +630,7 @@ def generate_ta_price_targets(clusters, cascade_data, current_price, asset="UNKN
     price_targets["short_targets"] = short_targets
     
     # Generate combined trading ranges with both types of targets
-    try:
-        # Import happens inside function to avoid circular imports
-        from market_context import get_market_context
-        HAS_MARKET_CONTEXT = True
-    except ImportError:
-        HAS_MARKET_CONTEXT = False
+    HAS_MARKET_CONTEXT = get_market_context is not None
     
     # Generate trading ranges from the targets
     ranges = []
