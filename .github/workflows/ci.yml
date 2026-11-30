@@ -27,3 +27,6 @@ jobs:
 
       - name: Compile analytical modules
         run: python -m compileall -q analysis btc_correlation data_collection utils trading evaluation
+
+      - name: Calibration smoke test (synthetic only)
+        run: python -m evaluation.calibration evaluation/fixtures/synthetic_scenarios.json --horizon-hours 3

@@ -44,7 +44,8 @@ def parse_bars(rows):
 def evaluate_signal(signal, bars, horizon_hours=24, round_trip_fee_bps=0):
     start = instant(signal["generated_at"])
     deadline = start + timedelta(hours=number(horizon_hours))
-    if deadline <= start or number(round_trip_fee_bps) < 0:
+    round_trip_fee_bps = number(round_trip_fee_bps)
+    if deadline <= start or round_trip_fee_bps < 0:
         raise ValueError("invalid horizon or fee")
     side = signal["direction"]
     strategy = signal["strategy"]
@@ -61,6 +62,7 @@ def evaluate_signal(signal, bars, horizon_hours=24, round_trip_fee_bps=0):
     continuous = bool(selected) and selected[0][0] == start and selected[-1][1] == deadline
     continuous = continuous and all(a[1] == b[0] for a, b in zip(selected, selected[1:]))
     out = {"id": signal.get("id"), "asset": signal["asset"], "strategy": strategy,
+           "generated_at": start.isoformat(), "horizon_end": deadline.isoformat(),
            "entry_mode": mode, "direction": side, "complete_horizon": continuous,
            "entry_touched": None, "outcome": "insufficient_data", "net_return": None}
     score = signal.get("trigger_probability")

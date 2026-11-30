@@ -642,6 +642,7 @@ class EnhancedLiquidationAnalysis:
             "asset": self.asset,
             "current_price": self.current_price,
             "timestamp": self.timestamp,
+            "generated_at": datetime.now().astimezone().isoformat(),
             "clusters": self.clusters,
             "cascade_probabilities": self.cascade_probabilities,
             "price_targets": self.price_targets,
