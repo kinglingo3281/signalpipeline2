@@ -137,3 +137,7 @@ Each analysis cycle produces JSON files per asset:
 - `{ASSET}_enhanced_analysis_{timestamp}.json` — Full analysis with liquidation clusters, cascade probabilities, price targets, risk scores, and market context
 
 These files are consumed by the SSE server's file watcher for real-time distribution to the trading terminal.
+
+## Reproducible offline example
+
+Run `python -m evaluation.replay evaluation/fixtures/synthetic_scenarios.json --horizon-hours 3 --fee-bps 10` to exercise the reversal and continuation evaluation paths without credentials or live market data. See [validation notes](docs/VALIDATION.md) for assumptions, test coverage and historical-data requirements. The included dataset is synthetic, not a performance claim.

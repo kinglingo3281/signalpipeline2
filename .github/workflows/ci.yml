@@ -21,3 +21,6 @@ jobs:
 
       - name: Run unit tests
         run: pytest tests/ -v
+
+      - name: Offline evaluation example
+        run: python -m evaluation.replay evaluation/fixtures/synthetic_scenarios.json --horizon-hours 3 --fee-bps 10
