@@ -65,10 +65,10 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
             print(f"Filtered out {len(long_clusters) - len(valid_clusters)} long clusters with unrealistic prices")
         
         # Sort clusters by total size (largest first)
-        sorted_clusters = sorted(valid_clusters, key=lambda x: x.get("total_size", 0), reverse=True)
+        sorted_clusters = sorted(valid_clusters, key=lambda x: x.get("total_notional_usd", x.get("total_size", 0)), reverse=True)
         
         # Estimate cascade probability based on cluster sizes and proximity
-        total_size = sum(cluster.get("total_size", 0) for cluster in valid_clusters)
+        total_size = sum(cluster.get("total_notional_usd", cluster.get("total_size", 0)) for cluster in valid_clusters)
         total_proximity_weighted_size = 0
         
         # Find closest significant cluster for critical threshold
@@ -76,7 +76,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         min_distance = float('inf')
         
         for cluster in sorted_clusters:
-            size = cluster.get("total_size", 0)
+            size = cluster.get("total_notional_usd", cluster.get("total_size", 0))
             center_price = cluster.get("center_price", 0)
             
             # Calculate distance as a percentage of current price
@@ -151,10 +151,10 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
             print(f"Filtered out {len(short_clusters) - len(valid_clusters)} short clusters with unrealistic prices")
         
         # Sort clusters by total size (largest first)
-        sorted_clusters = sorted(valid_clusters, key=lambda x: x.get("total_size", 0), reverse=True)
+        sorted_clusters = sorted(valid_clusters, key=lambda x: x.get("total_notional_usd", x.get("total_size", 0)), reverse=True)
         
         # Estimate cascade probability based on cluster sizes and proximity
-        total_size = sum(cluster.get("total_size", 0) for cluster in valid_clusters)
+        total_size = sum(cluster.get("total_notional_usd", cluster.get("total_size", 0)) for cluster in valid_clusters)
         total_proximity_weighted_size = 0
         
         # Find closest significant cluster for critical threshold
@@ -162,7 +162,7 @@ def calculate_cascade_probability(clusters, current_price, asset="UNKNOWN", debu
         min_distance = float('inf')
         
         for cluster in sorted_clusters:
-            size = cluster.get("total_size", 0)
+            size = cluster.get("total_notional_usd", cluster.get("total_size", 0))
             center_price = cluster.get("center_price", 0)
             
             # Calculate distance as a percentage of current price
@@ -245,7 +245,7 @@ def simulate_cascade_paths(clusters, current_price):
             cluster for cluster in clusters.get(key, [])
             if cluster.get("center_price", 0) > 0
             and sign * (cluster["center_price"] - current_price) > 0
-            and cluster.get("total_size", 0) > 0
+            and cluster.get("total_notional_usd", cluster.get("total_size", 0)) > 0
         ]
         eligible.sort(key=lambda c: c["center_price"], reverse=sign < 0)
         if not eligible:
@@ -260,7 +260,7 @@ def simulate_cascade_paths(clusters, current_price):
             level = cluster["center_price"]
             if sign * (simulated_price - level) < 0:
                 break
-            impact = min(5.0, cluster["total_size"] / 1000)
+            impact = min(5.0, cluster.get("total_notional_usd", cluster["total_size"]) / 1000)
             next_price = simulated_price * (1 + sign * impact / 100)
             probability = max(0.0, min(1.0, cluster.get("trigger_probability", 0.5))) * (0.8 ** i)
             cumulative_probability *= probability

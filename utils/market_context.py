@@ -12,7 +12,7 @@ import os
 import sys
 import math
 import json
-import random
+
 import logging
 from datetime import datetime, timedelta
 import numpy as np
@@ -974,7 +974,7 @@ class MarketContext:
         """
         # Get base data
         center_price = cluster.get("center_price", current_price)
-        size = cluster.get("total_size", 0)
+        size = cluster.get("total_notional_usd", cluster.get("total_size", 0))
         position_count = cluster.get("position_count", 1)
         base_probability = cluster.get("trigger_probability", 0.3)  # Lower default probability
         
@@ -995,7 +995,7 @@ class MarketContext:
         # Base distance factor using exponential decay with stronger decay for further positions
         # Using a much steeper decay curve for more realistic probabilities
         # Distant positions should have very low probabilities
-        decay_factor = 35 + random.uniform(-5, 5)  # Add some randomness to the decay rate
+        decay_factor = 35 + 0  # Add some randomness to the decay rate
         distance_factor = math.exp(-atr_distance * decay_factor)  # Steeper exponential decay
         
         # Hard cap the probability based on distance in ATR units
@@ -1015,13 +1015,13 @@ class MarketContext:
         # Adjust for volatility with more granular scaling
         # Higher volatility makes distant levels more attainable but with diminishing returns
         if volatility_level == "EXTREME":
-            volatility_multiplier = 1.5 + random.uniform(0, 0.3)
+            volatility_multiplier = 1.5 + 0.15
         elif volatility_level == "HIGH":
-            volatility_multiplier = 1.2 + random.uniform(0, 0.2)
+            volatility_multiplier = 1.2 + 0.1
         elif volatility_level == "MEDIUM":
-            volatility_multiplier = 1.0 + random.uniform(-0.1, 0.1) 
+            volatility_multiplier = 1.0 + 0 
         else:  # LOW
-            volatility_multiplier = 0.7 + random.uniform(-0.1, 0.1)
+            volatility_multiplier = 0.7 + 0
         
         # Relationship between volatility and distance - in high volatility, distance matters less
         # In low volatility, distance is more important
@@ -1029,7 +1029,7 @@ class MarketContext:
             distance_weight = 0.5 - (volatility_pct * 2)  # Reduce importance of distance in high vol
             distance_weight = max(0.3, min(0.6, distance_weight))  # Bound between 0.3-0.6
         else:
-            distance_weight = 0.6 + (0.1 * random.random())  # Higher weight to distance in low vol
+            distance_weight = 0.6 + (0.1 * 0.5)  # Higher weight to distance in low vol
             
         # Apply volatility adjustment to distance factor
         adjusted_distance_factor = min(0.8, distance_factor * volatility_multiplier)
@@ -1040,21 +1040,21 @@ class MarketContext:
         if direction == "long" and center_price < current_price:  # Long liquidation when price falls
             if trend_direction == "BEARISH":
                 # Bearish trend increases probability of downward price movement
-                direction_alignment = 1.0 + (trend_strength * 0.3 * random.uniform(0.8, 1.2))
+                direction_alignment = 1.0 + (trend_strength * 0.3 * 1)
             elif trend_direction == "BULLISH":
                 # Bullish trend decreases probability of downward price movement
-                direction_alignment = 0.7 - (trend_strength * 0.2 * random.uniform(0.8, 1.2))
+                direction_alignment = 0.7 - (trend_strength * 0.2 * 1)
             else:  # NEUTRAL or MIXED
-                direction_alignment = 0.9 + random.uniform(-0.1, 0.1)
+                direction_alignment = 0.9 + 0
         elif direction == "short" and center_price > current_price:  # Short liquidation when price rises
             if trend_direction == "BULLISH":
                 # Bullish trend increases probability of upward price movement
-                direction_alignment = 1.0 + (trend_strength * 0.3 * random.uniform(0.8, 1.2))
+                direction_alignment = 1.0 + (trend_strength * 0.3 * 1)
             elif trend_direction == "BEARISH":
                 # Bearish trend decreases probability of upward price movement
-                direction_alignment = 0.7 - (trend_strength * 0.2 * random.uniform(0.8, 1.2))
+                direction_alignment = 0.7 - (trend_strength * 0.2 * 1)
             else:  # NEUTRAL or MIXED
-                direction_alignment = 0.9 + random.uniform(-0.1, 0.1)
+                direction_alignment = 0.9 + 0
         
         # Bound direction alignment to reasonable values
         direction_alignment = max(0.5, min(1.5, direction_alignment))
@@ -1069,10 +1069,10 @@ class MarketContext:
         
         # Time-of-day factor (random for now since we don't have this data)
         # Could be enhanced with actual time-based patterns if available
-        time_factor = random.uniform(-0.05, 0.05)
+        time_factor = 0
         
         # Calculate base probability - combine factors with appropriate weights and add randomness
-        random_noise = random.uniform(-0.05, 0.05)  # Small random noise component
+        random_noise = 0  # Small random noise component
         
         # Base probability formula with more components and randomness
         base_prob = (
@@ -1160,7 +1160,7 @@ class MarketContext:
         probability_factor = 1.0 - (abs(adjusted_probability - 0.5) * 0.3)
         
         # Apply a final scaling and add small random variation
-        confidence_score = raw_confidence * probability_factor * random.uniform(0.9, 1.1)
+        confidence_score = raw_confidence * probability_factor * 1
         
         # Ensure reasonable bounds
         confidence_score = min(0.85, max(0.1, confidence_score))
@@ -1212,7 +1212,7 @@ class MarketContext:
         def calculate_quality(targets, ranges, cascade_prob):
             if not targets or not ranges:
                 # Generate a small random value to avoid static 0.01
-                return random.uniform(0.01, 0.05)
+                return 0.030000000000000002
                 
             # Get the best target based on combined metrics
             if targets:
@@ -1221,7 +1221,7 @@ class MarketContext:
                 for target in targets:
                     rr = target.get("risk_reward", 1.0)
                     prob = target.get("trigger_probability", 0.1)
-                    size_factor = min(0.8, math.log1p(target.get("size", 0) / 100) / 4)
+                    size_factor = min(0.8, math.log1p((target.get("notional_usd") or target.get("size", 0)) / 100) / 4)
                     
                     # Calculate quality with higher emphasis on probability and risk/reward
                     quality = min(0.99, (rr / 20) * 0.4 + prob * 0.4 + size_factor * 0.2)
@@ -1253,7 +1253,7 @@ class MarketContext:
                 combined_quality = min(0.99, combined_quality * (1 + market_strength * 0.3))
             
             # Add a small random factor to avoid identical values
-            random_factor = random.uniform(0.95, 1.05)
+            random_factor = 1
             combined_quality = min(0.99, max(0.01, combined_quality * random_factor))
             
             return combined_quality
@@ -1304,7 +1304,7 @@ class MarketContext:
                 range_consistency = 0.3  # Single range, moderately consistent
         else:
             # No ranges, use a slightly randomized neutral value
-            range_consistency = random.uniform(0.45, 0.55)
+            range_consistency = 0.5
         
         # Calculate directional strength - how strongly the data indicates a directional bias
         # Use multiple factors: quality difference, cascade probability difference, market bias
@@ -1326,7 +1326,7 @@ class MarketContext:
         # Cap and ensure minimum variation
         directional_strength = min(0.99, max(0.01, directional_strength))
         # Add slight randomization
-        directional_strength *= random.uniform(0.95, 1.05)
+        directional_strength *= 1
         directional_strength = min(0.99, max(0.01, directional_strength))
         
         # Calculate dynamic imbalance metrics based on multiple factors
@@ -1349,7 +1349,7 @@ class MarketContext:
             
             # Ensure reasonable bounds & add slight randomization
             imbalance = min(0.95, max(0.05, imbalance))
-            imbalance *= random.uniform(0.97, 1.03)  # Small random variation
+            imbalance *= 1  # Small random variation
             imbalance = min(0.95, max(0.05, imbalance))
             
             return imbalance

@@ -950,7 +950,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
     # Sort clusters by quality rather than just size
     # Consider distance, size, and probability together
     def cluster_quality(cluster):
-        size_factor = math.log1p(cluster.get("total_size", 0) / 100) / 5  # Size factor 
+        size_factor = math.log1p(cluster.get("total_notional_usd", cluster.get("total_size", 0)) / 100) / 5  # Size factor 
         distance_factor = 1 / (abs(cluster.get("center_price", 0) - current_price) / current_price + 0.1)
         return size_factor * distance_factor * cluster.get("trigger_probability", 0.5)
     
@@ -960,7 +960,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
     for i, cluster in enumerate(sorted_clusters[:3]):  # Take top 3 clusters
         price_level = cluster.get("center_price", 0)
         original_probability = cluster.get("trigger_probability", 0.5)
-        size = cluster.get("total_size", 0)
+        size = cluster.get("total_notional_usd", cluster.get("total_size", 0))
         
         # First, calculate entry, take profit, and stop loss prices
         # This ensures these variables are defined before the try-except block
@@ -1482,6 +1482,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
         cluster_data = {
             "position_count": cluster.get("position_count", 1),
             "total_size": cluster.get("total_size", 1000),
+            "total_notional_usd": cluster.get("total_notional_usd"),
             "tightness": cluster.get("tightness", 1.0),
             "composite_risk": cluster.get("composite_risk", 0.5)
         }
@@ -1536,6 +1537,7 @@ def generate_directional_targets(clusters, cascade_data, current_price, target_d
             "take_profit": take_profit,
             "stop_loss": stop_loss,
             "size": cluster.get("total_size", 0),
+            "notional_usd": cluster.get("total_notional_usd"),
             "trigger_probability": trigger_probability,
             "confidence": confidence,
             "risk_reward": risk_reward,
@@ -2293,7 +2295,7 @@ def estimate_liquidation_trade_duration_v2(cluster_data, cascade_data, entry_pri
         
         # Extract cluster metrics
         position_count = cluster_data.get('position_count', 1)
-        total_size = cluster_data.get('total_size', 1000)
+        total_size = cluster_data.get('total_notional_usd') or cluster_data.get('total_size', 1000)
         tightness = cluster_data.get('tightness', 1.0)
         composite_risk = cluster_data.get('composite_risk', 0.5)
         

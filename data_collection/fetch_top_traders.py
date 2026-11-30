@@ -1363,10 +1363,11 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         if liquidation_value == 0:
             continue
             
-        # Find relevant ask levels that would absorb this liquidation
-        relevant_asks = [p for p in ask_prices if p <= price_bin]
+        # Find relevant bid levels that would absorb this liquidation
+        relevant_bids = [p for p in bid_prices if p <= price_bin]
         
-        if not relevant_asks:
+        if not relevant_bids:
+            # No visible depth at this level; absence is not proof of absorption.
             continue
             
         # Calculate available liquidity at this price level and below
@@ -1374,12 +1375,12 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         weighted_avg_price = 0
         total_weight = 0
         
-        for i, ask_price in enumerate(relevant_asks[:5]):  # Consider up to 5 levels of depth
-            level_liquidity = results["ask_liquidity"][ask_price]
+        for i, bid_price in enumerate(relevant_bids[:5]):  # Consider up to 5 levels of depth
+            level_liquidity = results["bid_liquidity"][bid_price]
             available_liquidity += level_liquidity
             
             # Weight price by liquidity for weighted average
-            weighted_avg_price += ask_price * level_liquidity
+            weighted_avg_price += bid_price * level_liquidity
             total_weight += level_liquidity
             
             # If we've accumulated enough liquidity to cover the liquidation, stop
@@ -1401,7 +1402,7 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         # Apply risk factors based on market conditions
         # For example, if closer to current price, risk is higher
         proximity_to_current = (liquidation_analysis["current_price"] - price_bin) / liquidation_analysis["current_price"]
-        proximity_factor = 1 + min(proximity_to_current * 2, 1)  # Max 2x increase for very close levels
+        proximity_factor = 1 + max(0, 1 - proximity_to_current * 10)  # Max 2x increase for very close levels
         
         # Apply proximity factor to risk ratio
         adjusted_risk_ratio = risk_ratio * proximity_factor
@@ -1411,7 +1412,7 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         
         # Determine risk level
         if adjusted_risk_ratio >= SEVERE_RISK_THRESHOLD:
-            risk_level = " SEVERE"
+            risk_level = "SEVERE"
         elif adjusted_risk_ratio >= HIGH_RISK_THRESHOLD:
             risk_level = "HIGH"
         elif adjusted_risk_ratio >= MODERATE_RISK_THRESHOLD:
@@ -1449,10 +1450,11 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         if liquidation_value == 0:
             continue
             
-        # Find relevant bid levels that would absorb this liquidation
-        relevant_bids = [p for p in bid_prices if p >= price_bin]
+        # Find relevant ask levels that would absorb this liquidation
+        relevant_asks = [p for p in ask_prices if p >= price_bin]
         
-        if not relevant_bids:
+        if not relevant_asks:
+            # No visible depth at this level; absence is not proof of absorption.
             continue
             
         # Calculate available liquidity at this price level and above
@@ -1460,12 +1462,12 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         weighted_avg_price = 0
         total_weight = 0
         
-        for i, bid_price in enumerate(relevant_bids[:5]):  # Consider up to 5 levels of depth
-            level_liquidity = results["bid_liquidity"][bid_price]
+        for i, ask_price in enumerate(relevant_asks[:5]):  # Consider up to 5 levels of depth
+            level_liquidity = results["ask_liquidity"][ask_price]
             available_liquidity += level_liquidity
             
             # Weight price by liquidity for weighted average
-            weighted_avg_price += bid_price * level_liquidity
+            weighted_avg_price += ask_price * level_liquidity
             total_weight += level_liquidity
             
             # If we've accumulated enough liquidity to cover the liquidation, stop
@@ -1487,7 +1489,7 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         # Apply risk factors based on market conditions
         # For shorts, proximity to current price also increases risk
         proximity_to_current = (price_bin - liquidation_analysis["current_price"]) / liquidation_analysis["current_price"]
-        proximity_factor = 1 + min(proximity_to_current * 2, 1)  # Max 2x increase for very close levels
+        proximity_factor = 1 + max(0, 1 - proximity_to_current * 10)  # Max 2x increase for very close levels
         
         # Apply proximity factor to risk ratio
         adjusted_risk_ratio = risk_ratio * proximity_factor
@@ -1497,7 +1499,7 @@ def analyze_orderbook_vs_liquidations(asset, liquidation_analysis, orderbook):
         
         # Determine risk level
         if adjusted_risk_ratio >= SEVERE_RISK_THRESHOLD:
-            risk_level = " SEVERE"
+            risk_level = "SEVERE"
         elif adjusted_risk_ratio >= HIGH_RISK_THRESHOLD:
             risk_level = "HIGH"
         elif adjusted_risk_ratio >= MODERATE_RISK_THRESHOLD:
